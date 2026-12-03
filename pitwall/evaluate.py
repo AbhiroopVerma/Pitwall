@@ -1,159 +1,195 @@
-"""Closed-loop strategy evaluation in controlled synthetic races (spec §12).
+"""Score every part of the engine on seasons it never saw (2025-26), against simple baselines.
 
-    python -m pitwall.evaluate --races 150
+    python -m pitwall.evaluate          # about 3 minutes, writes assets/eval.json
 
-Each policy drives our car lap by lap through the same randomised races with the
-same noise, so comparisons are paired. Policies see only past laps. Results are
-simulated counterfactuals, not observed history, and the races share the hold-up
-assumption with the simulator, so they test decision quality within that world.
+1. Pit cycle: given when both cars really stopped, who is ahead after the cycle?
+   Baselines are logistic fits on 2023-24: gap alone, and gap plus laps between the stops.
+2. Pass hazard: P(pass on a lap started within 1 s) vs a constant rate.
+3. Rival stop hazard and cover response vs constant rates.
+4. Live calls on real races: P(ahead at the flag) for the option the team really took, vs a
+   gap-and-laps-left baseline. Calls cannot be scored directly: the other options never happened.
 """
 from __future__ import annotations
 
-import argparse
-import contextlib
-import copy
 import json
+import math
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
-from .data import COMPOUND_PACE, generate_race, true_lap_time, true_wear
-from .demo import decide_on_replay
-from .pit_model import load_models
-from .state import PIT_IN_SHARE, LapRecord, Replay, must_stop
+from .fit import TEST, TRAIN, cycle_rows, dry_races, hazard_rows, logistic, pass_rows
+from .model import Engine, Params, car_state, cycle_sd, field_offset, live_norm, phi
+from .race import DRY
 
-OUT = Path(__file__).resolve().parent / "assets" / "strategy_eval.json"
-FOLLOW, DELTA = 0.6, 1.0
-
-
-def scenario(seed: int) -> dict:
-    """A random race that models and policies are not told about."""
-    rng = np.random.default_rng(10_000 + seed)
-    total = int(rng.choice([44, 52, 57, 66]))
-    pick = rng.random()
-    if pick < 0.5:
-        stops = (int(total * rng.uniform(.30, .60)),)
-    else:
-        a = int(total * rng.uniform(.22, .38))
-        stops = (a, a + int(total * rng.uniform(.28, .40)))
-    return dict(seed=seed, total=total, opp_stops=stops,
-                pit_loss=float(rng.uniform(19, 25)),
-                base_own=93.0, base_opp=93.0 + float(rng.normal(0, .25)),
-                start_gap=float(rng.uniform(-4, 4)),
-                own_seq=tuple(rng.permutation(["MEDIUM", "HARD"])) + ("HARD",),
-                opp_seq=tuple(rng.permutation(["MEDIUM", "HARD"])) + ("HARD",))
+OUT = Path(__file__).resolve().parent / "assets" / "eval.json"
 
 
-def run_race(sc: dict, policy, pit=None) -> dict:
-    total = sc["total"]
-    template = generate_race(sc["seed"], laps_total=total, pit_loss=sc["pit_loss"],
-                             opp_pit_laps=sc["opp_stops"], own_pit_laps=(),
-                             base_own=sc["base_own"], base_opp=sc["base_opp"],
-                             compounds=sc["opp_seq"])
-    opp_all = [copy.copy(r) for r in template._opp_list]
-    rng = np.random.default_rng(50_000 + sc["seed"])
-    noise = rng.normal(0, .25, total + 1)
-    wear_noise = rng.normal(0, .05, total + 1)
-    own, opp, gap = [], [], sc["start_gap"]
-    age, idx, out_lap, stops = 0, 0, False, []
-    box_now = False
-    for lap in range(1, total + 1):
-        age += 1
-        comp = sc["own_seq"][min(idx, 2)]
-        box = box_now
-        lt = true_lap_time(sc["base_own"], comp, age, lap, total) + noise[lap]
-        lt += (PIT_IN_SHARE * sc["pit_loss"] if box else 0.0)
-        lt += ((1 - PIT_IN_SHARE) * sc["pit_loss"] if out_lap else 0.0)
-        p = opp_all[lap - 1]
-        diff = lt - p.lap_time
-        new = gap + diff
-        on_track = not (box or out_lap or p.pitted or p.pit_out)
-        if on_track and gap > 0 and new < FOLLOW and -diff < DELTA:  # we are held up
-            lt += max(new, FOLLOW) - new
-            new = max(new, FOLLOW)
-        elif on_track and gap < 0 and new > -FOLLOW and diff < DELTA:  # they are held up
-            p.lap_time += new - min(new, -FOLLOW)
-            new = min(new, -FOLLOW)
-        gap = new
-        p.gap_to_rival = -gap
-        own.append(LapRecord(lap, "OWN", comp, age, float(lt), gap_to_rival=gap, pitted=box,
-                             pit_out=out_lap,
-                             private_wear=true_wear(comp, age) + float(wear_noise[lap])))
-        opp.append(p)
-        out_lap = box
-        if box:
-            stops.append(lap)
-            age, idx = 0, idx + 1
-        if lap == total:
-            break
-        replay = Replay(total, list(own), list(opp), 22.0)
-        # A car on its in-lap is already stopping, whatever the rule says.
-        box_now = not box and bool(policy(replay, lap, sc, own, opp, pit))
-        # the sporting rule is enforced for every policy
-        if must_stop(own) and lap + 1 >= total - 1:
-            box_now = True
-    return {"gap": -gap, "ahead": gap < 0, "stops": stops}
+def brier(p, y) -> float:
+    return float(np.mean((np.asarray(p) - np.asarray(y)) ** 2))
 
 
-def pitwall_policy(replay, lap, sc, own, opp, pit):
-    res = decide_on_replay(replay, lap, 0.0, pit, verbose=False, n_sims=200)
-    return "recommendation" in res and res["recommendation"].best_offset == 0
+def logloss(p, y) -> float:
+    p = np.clip(np.asarray(p, float), 1e-6, 1 - 1e-6)
+    y = np.asarray(y, float)
+    return float(-np.mean(y * np.log(p) + (1 - y) * np.log(1 - p)))
 
 
-def ignore_opponent_policy(replay, lap, sc, own, opp, pit):
-    res = decide_on_replay(replay, lap, 0.0, pit, verbose=False, n_sims=200,
-                           pit_dist_override=[1 / 6] * 6)
-    return "recommendation" in res and res["recommendation"].best_offset == 0
+def _lr(X, y):
+    X = np.column_stack([np.ones(len(X)), X])
+    b = logistic(X, np.asarray(y, float))
+    return lambda Z: 1 / (1 + np.exp(-np.column_stack([np.ones(len(Z)), Z]) @ b))
 
 
-def reactive_policy(replay, lap, sc, own, opp, pit):
-    return (opp[-1].pitted and own[-1].tyre_age >= 3) or own[-1].tyre_age >= int(.5 * sc["total"])
+def cycle_prob(c: pd.DataFrame, p: Params) -> np.ndarray:
+    sd = np.array([cycle_sd(p, int(n)) for n in (c.s2 + 1 - c.s1 + 1)])
+    z = -c.mu.values / sd
+    return (1 - p.incident) * np.array([phi(v) for v in z]) + p.incident * 0.5
 
 
-def age_rule_policy(replay, lap, sc, own, opp, pit):
-    return own[-1].tyre_age >= int(.42 * sc["total"])
+def stop_rows_live(r, p: Params) -> list[tuple[float, float, int]]:
+    """(hazard with live field recalibration, without it, stopped) per lap a car needed a stop."""
+    out = []
+    for l in r.line.index:
+        if l < 2 or l >= r.laps_total - 1 or r.neutral.get(l, False):
+            continue
+        off = field_offset(r, p, l - 1)
+        for car in r.cars:
+            if not r.has(car, l - 1) or not r.has(car, l):
+                continue
+            st = car_state(r, car, l - 1, p)
+            if st is None or st.compound not in DRY or not st.needs_stop:
+                continue
+            n = live_norm(r, p, st.compound, l - 1)
+            out.append((p.stop_hazard(st.age, n, off), p.stop_hazard(st.age, n), int(r.pit_in.at[l, car])))
+    return out
 
 
-def fixed_policy(replay, lap, sc, own, opp, pit):
-    return lap + 1 == int(.45 * sc["total"])
+def pairs_at_lap5(race) -> list[tuple[str, str]]:
+    lap = min(l for l in race.line.index if l >= 5)
+    order = race.order(lap)[:8]
+    out = []
+    for i in range(0, len(order) - 1, 2):
+        a, b = order[i], order[i + 1]
+        out.append((a, b) if (i // 2) % 2 == 0 else (b, a))  # alternate which car is ours
+    return out
 
 
-POLICIES = {"PITWALL": pitwall_policy, "PITWALL ignoring opponent": ignore_opponent_policy,
-            "reactive (cover their stop)": reactive_policy,
-            "tyre-age rule": age_rule_policy, "fixed one-stop": fixed_policy}
+def live_rows(races, p: Params, every: int = 2) -> list[dict]:
+    rows = []
+    for r in races:
+        T = r.laps_total
+        for us, them in pairs_at_lap5(r):
+            fin = min(r.last_lap(us, T), r.last_lap(them, T))
+            if fin < T:  # a car retired: no result to score against
+                continue
+            final = r.gap(us, them, T)
+            eng = Engine(r, us, them, p)
+            for t in range(6, T - 1, every):
+                d = eng.decide(t)
+                if d is None or not d.options:
+                    continue
+                boxed = bool(r.pit_in.at[t + 1, us]) if t + 1 in r.pit_in.index else False
+                pick = next((o for o in d.options if o.box_lap == t + 1), None) if boxed else \
+                    next((o for o in d.options if o.box_lap is None), None)
+                if pick is None:
+                    continue
+                rows.append(dict(year=r.year, circuit=r.circuit, us=us, them=them, t=t,
+                                 left=T - t, gap=r.gap(us, them, t), p=pick.p_flag,
+                                 call=d.call, phase=d.phase, ahead=int(final < 0)))
+    return rows
 
 
-def _ci(diff: np.ndarray, seed: int = 0) -> list[float]:
-    rng = np.random.default_rng(seed)
-    means = [rng.choice(diff, len(diff)).mean() for _ in range(2000)]
-    return [float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))]
+def main() -> dict:
+    p = Params.load()
+    print(f"Parameters fitted on {p.fitted_on}. Scoring on {TEST[0]}-{TEST[-1]}.")
+    train, test = dry_races(TRAIN), dry_races(TEST)
+    out: dict = {"fitted_on": p.fitted_on, "test_races": len(test)}
 
+    # 1. pit cycles
+    ctr = pd.DataFrame([x for r in train for x in cycle_rows(r, p)])
+    cte = pd.DataFrame([x for r in test for x in cycle_rows(r, p)])
+    pm = cycle_prob(cte, p)
+    gap_only = _lr(ctr[["gap"]].values, ctr.ahead)(cte[["gap"]].values)
+    gap_m = _lr(np.column_stack([ctr.gap, ctr.m, ctr.gap * ctr.m]), ctr.ahead)(
+        np.column_stack([cte.gap, cte.m, cte.gap * cte.m]))
+    out["cycle"] = {"n": len(cte), "model": [brier(pm, cte.ahead), logloss(pm, cte.ahead)],
+                    "gap_only": [brier(gap_only, cte.ahead), logloss(gap_only, cte.ahead)],
+                    "gap_and_m": [brier(gap_m, cte.ahead), logloss(gap_m, cte.ahead)],
+                    "median_miss_s": float(np.median(cte.actual - cte.mu))}
+    print(f"\n1. Pit cycles ({len(cte)} real cycles, cars within 5 s before the first stop)")
+    print(f"   {'':26s}{'Brier':>8s}{'log loss':>10s}")
+    for k, name in [("model", "PITWALL cycle model"), ("gap_and_m", "logistic: gap, m, gap*m"),
+                    ("gap_only", "logistic: gap only")]:
+        print(f"   {name:26s}{out['cycle'][k][0]:8.3f}{out['cycle'][k][1]:10.3f}")
+    print("   First stopper ahead after the cycle, by laps between the stops (m):")
+    print(f"   {'m':>8s}{'n':>6s}{'real':>7s}{'model':>7s}")
+    by_m = []
+    for lo, hi in [(1, 1), (2, 2), (3, 4), (5, 8), (9, 20)]:
+        s = (cte.m >= lo) & (cte.m <= hi)
+        row = [f"{lo}-{hi}" if lo != hi else str(lo), int(s.sum()), float(cte.ahead[s].mean()),
+               float(pm[s.values].mean())]
+        by_m.append(row)
+        print(f"   {row[0]:>8s}{row[1]:6d}{row[2]:7.0%}{row[3]:7.0%}")
+    out["cycle"]["by_m"] = by_m
 
-def main(argv: list[str] | None = None) -> dict:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--races", type=int, default=150)
-    a = ap.parse_args(argv)
-    pit, _ = load_models()
-    scenarios = [scenario(s) for s in range(a.races)]
-    results = {name: [run_race(sc, fn, pit) for sc in scenarios] for name, fn in POLICIES.items()}
-    base = np.array([r["gap"] for r in results["PITWALL"]])
-    base_win = np.array([r["ahead"] for r in results["PITWALL"]], float)
-    table = {}
-    for name, rows in results.items():
-        g = np.array([r["gap"] for r in rows])
-        w = np.array([r["ahead"] for r in rows], float)
-        table[name] = {"p_ahead": float(w.mean()), "mean_gap": float(g.mean()),
-                       "mean_stops": float(np.mean([len(r["stops"]) for r in rows])),
-                       "pitwall_gain_s": float((base - g).mean()),
-                       "pitwall_gain_s_ci95": _ci(base - g),
-                       "pitwall_gain_wins": float((base_win - w).mean()),
-                       "pitwall_gain_wins_ci95": _ci(base_win - w)}
-    out = {"races": a.races, "table": table}
+    # 2. pass hazard
+    ptr = [x for r in train for x in pass_rows(r)]
+    rows = [(r.circuit, adv, y, k) for r in test for adv, y, k in pass_rows(r)]
+    base = float(np.mean([x[1] for x in ptr]))
+    pp = [p.pass_hazard(c, a, k) for c, a, _, k in rows]
+    yy = [y for _, _, y, _ in rows]
+    out["pass"] = {"n": len(rows), "model": brier(pp, yy), "constant": brier([base] * len(yy), yy),
+                   "model_ll": logloss(pp, yy), "constant_ll": logloss([base] * len(yy), yy)}
+    print(f"\n2. Pass hazard ({len(rows)} laps started within 1 s)")
+    print(f"   Brier {out['pass']['model']:.4f} vs constant {out['pass']['constant']:.4f};  "
+          f"log loss {out['pass']['model_ll']:.4f} vs {out['pass']['constant_ll']:.4f}")
+    adv = np.array([a for _, a, _, _ in rows]); yv = np.array(yy); pv = np.array(pp)
+    for lo, hi in [(-99, -1), (0, 4), (5, 9), (10, 14), (15, 99)]:
+        s = (adv >= lo) & (adv <= hi)
+        print(f"   behind car fresher by {lo:>3}..{hi:<3}: real {yv[s].mean():5.1%}/lap, "
+              f"model {pv[s].mean():5.1%}/lap  (n={s.sum()})")
+
+    # 3. rival stop hazard and cover
+    st_tr, cv_tr, st, cv = [], [], [], []
+    for r in train:
+        a, b = hazard_rows(r, p); st_tr += a; cv_tr += b
+    for r in test:
+        cv += hazard_rows(r, p)[1]
+    C = np.array(cv)
+    S = np.array([x for r in test for x in stop_rows_live(r, p)])
+    pc = [p.cover(bool(dv), g, 1.0 * x, 1.0) for dv, g, x, _ in C]
+    out["stop"] = {"n": len(S), "model": brier(S[:, 0], S[:, 2]), "no_live_offset": brier(S[:, 1], S[:, 2]),
+                   "constant": brier([np.mean([y for _, y in st_tr])] * len(S), S[:, 2])}
+    out["cover"] = {"n": len(C), "model": brier(pc, C[:, 3]),
+                    "constant": brier([np.mean([c[3] for c in cv_tr])] * len(C), C[:, 3]),
+                    "rate": float(C[:, 3].mean())}
+    print(f"\n3. Rival stop hazard ({len(S)} laps): Brier {out['stop']['model']:.4f} "
+          f"(without live recalibration {out['stop']['no_live_offset']:.4f}) vs constant {out['stop']['constant']:.4f}")
+    print(f"   Cover next lap ({len(C)} chances, real rate {out['cover']['rate']:.0%}): "
+          f"Brier {out['cover']['model']:.4f} vs constant {out['cover']['constant']:.4f}")
+
+    # 4. live calls
+    ltr = pd.DataFrame(live_rows(train[::3], p, every=4))
+    lte = pd.DataFrame(live_rows(test, p))
+    feat = lambda df: np.column_stack([df.gap / np.sqrt(df.left)])
+    base = _lr(feat(ltr), ltr.ahead)(feat(lte))
+    out["live"] = {"n": len(lte), "model": brier(lte.p, lte.ahead), "gap_baseline": brier(base, lte.ahead)}
+    print(f"\n4. Live calls ({len(lte)} decisions, {lte.groupby(['year', 'circuit', 'us']).ngroups} "
+          f"pairs): P(ahead at flag) for the option really taken")
+    print(f"   Brier {out['live']['model']:.3f} vs gap/sqrt(laps left) baseline {out['live']['gap_baseline']:.3f}")
+    rows = []
+    for lo, hi in [(26, 99), (11, 25), (1, 10)]:
+        s = (lte.left >= lo) & (lte.left <= hi)
+        rows.append([f"{lo}-{hi}", int(s.sum()), brier(lte.p[s], lte.ahead[s]), brier(base[s.values], lte.ahead[s])])
+        print(f"   laps left {rows[-1][0]:>6s}: model {rows[-1][2]:.3f}, baseline {rows[-1][3]:.3f}  (n={rows[-1][1]})")
+    out["live"]["by_laps_left"] = rows
+    bins = pd.cut(lte.p, [0, .1, .3, .5, .7, .9, 1.0], include_lowest=True)
+    cal = lte.groupby(bins, observed=True).ahead.agg(["mean", "size"])
+    print("   calibration: " + "  ".join(f"{str(i)}: {m:.0%} (n={n})" for i, (m, n) in cal.iterrows()))
+    out["live"]["calibration"] = [[str(i), float(m), int(n)] for i, (m, n) in cal.iterrows()]
     OUT.write_text(json.dumps(out, indent=1))
-    for name, row in table.items():
-        print(f"{name:30s} P(ahead)={row['p_ahead']:.0%} gap={row['mean_gap']:+6.1f}s "
-              f"stops={row['mean_stops']:.2f} | PITWALL gain {row['pitwall_gain_s']:+.1f}s "
-              f"CI95 {np.round(row['pitwall_gain_s_ci95'], 1)}")
+    print(f"\nwrote {OUT.relative_to(OUT.parents[2])}")
     return out
 
 

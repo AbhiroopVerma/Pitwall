@@ -1,0 +1,274 @@
+{
+ "cover_beta": [
+  -3.6247287819674416,
+  0.6187195594874069,
+  0.08439790740351544,
+  2.800466399754648
+ ],
+ "fitted_on": "2023-2024, 41 dry races",
+ "fresh0": {
+  "Austin": 0.8659563675215151,
+  "Baku": 0.728802018942618,
+  "Catalunya": 1.3314468035841633,
+  "Hungaroring": 1.2590613717705257,
+  "Imola": 1.0472080814431624,
+  "Interlagos": 0.9280631072304867,
+  "Jeddah": 0.8065114205783969,
+  "Las Vegas": 0.9948950640214683,
+  "Lusail": 0.4161553351438112,
+  "Melbourne": 0.9240887311401775,
+  "Mexico City": 1.1391865065092281,
+  "Miami": 0.6333585815552775,
+  "Monte Carlo": 1.4786904142652086,
+  "Montreal": 1.021232452791253,
+  "Monza": 0.8461587403366745,
+  "Sakhir": 1.737235512040701,
+  "Shanghai": 1.6653005096464042,
+  "Silverstone": 0.9265264801822537,
+  "Singapore": 1.1677199982370947,
+  "Spa-Francorchamps": 1.7130154868079417,
+  "Spielberg": 1.1996078566497628,
+  "Suzuka": 1.853766276353604,
+  "Yas Marina Circuit": 1.0522656547747848,
+  "Zandvoort": 1.1721825420298395
+ },
+ "fresh0_default": 1.132867260019278,
+ "fresh_age": 0.012809853487599368,
+ "fresh_fade": 0.13428034967060548,
+ "in_share": {
+  "Austin": 0.026308114952545824,
+  "Baku": 0.21858985936398134,
+  "Catalunya": 0.18034071195799364,
+  "Hungaroring": 0.12982438227486234,
+  "Imola": 0.17263173366649512,
+  "Interlagos": 0.193742534227695,
+  "Jeddah": 0.1273022151269948,
+  "Las Vegas": 0.2543016550236769,
+  "Lusail": 0.14319902233140122,
+  "Melbourne": 0.7353964478469199,
+  "Mexico City": 0.1606113828271158,
+  "Miami": 0.26807151321551886,
+  "Monte Carlo": 0.9733041575492346,
+  "Montreal": 0.8655916748235539,
+  "Monza": 0.19458598726114631,
+  "Sakhir": 0.12048545358471122,
+  "Shanghai": 0.22786574839134996,
+  "Silverstone": 0.0,
+  "Singapore": 0.30438382086257193,
+  "Spa-Francorchamps": 0.25649809679173513,
+  "Spielberg": 0.18113262625279744,
+  "Suzuka": 0.11826403646865688,
+  "Yas Marina Circuit": 0.09705372616984408,
+  "Zandvoort": 0.15945758083398504
+ },
+ "in_share_default": 0.17004111105324443,
+ "incident": 0.08,
+ "pass_a": {
+  "Austin": -2.0309889585474554,
+  "Baku": -2.9140676353328847,
+  "Catalunya": -1.6751353709550263,
+  "Hungaroring": -2.876675998431733,
+  "Imola": -3.2775484031506243,
+  "Interlagos": -2.355303099296633,
+  "Jeddah": -2.4762564542029613,
+  "Las Vegas": -1.8969598454058327,
+  "Lusail": -1.8011959463570182,
+  "Melbourne": -2.595178230777685,
+  "Mexico City": -2.3464594454789203,
+  "Miami": -2.823546398879194,
+  "Monte Carlo": -4.483772944701768,
+  "Montreal": -3.619618605114787,
+  "Monza": -2.7385054814604928,
+  "Sakhir": -2.2854481724333793,
+  "Shanghai": -2.066051133841159,
+  "Silverstone": -2.5727230946635355,
+  "Singapore": -3.0772929857581306,
+  "Spa-Francorchamps": -2.1181636493641234,
+  "Spielberg": -2.5655318607630737,
+  "Suzuka": -2.019811206523202,
+  "Yas Marina Circuit": -2.1380703822706524,
+  "Zandvoort": -2.993218662306151
+ },
+ "pass_a_default": -2.5728134985840154,
+ "pass_b": 1.9454719155879199,
+ "pass_kappa": 8.924703518715345,
+ "pit_loss": {
+  "Austin": 20.360500000000002,
+  "Baku": 21.113999999999976,
+  "Catalunya": 22.24050000000001,
+  "Hungaroring": 19.837999999999965,
+  "Imola": 27.48999999999998,
+  "Interlagos": 21.406999999999982,
+  "Jeddah": 20.267500000000013,
+  "Las Vegas": 22.122000000000014,
+  "Lusail": 27.1635,
+  "Melbourne": 19.945999999999998,
+  "Mexico City": 22.058499999999995,
+  "Miami": 19.49199999999999,
+  "Monte Carlo": 19.143,
+  "Montreal": 19.200999999999993,
+  "Monza": 25.011000000000024,
+  "Sakhir": 23.17750000000001,
+  "Shanghai": 22.147000000000006,
+  "Silverstone": 19.942500000000024,
+  "Singapore": 28.82800000000003,
+  "Spa-Francorchamps": 17.292,
+  "Spielberg": 20.686000000000007,
+  "Suzuka": 20.870499999999993,
+  "Yas Marina Circuit": 21.741999999999962,
+  "Zandvoort": 22.115499999999997
+ },
+ "pit_loss_default": 21.702500000000015,
+ "sigma0": 1.1999999999999997,
+ "sigma_base": 0.3111915386739293,
+ "sigma_pace": 0.76,
+ "stint_norm": {
+  "Austin": {
+   "HARD": 37,
+   "MEDIUM": 28
+  },
+  "Baku": {
+   "HARD": 48,
+   "MEDIUM": 16,
+   "SOFT": 3
+  },
+  "Catalunya": {
+   "HARD": 33,
+   "MEDIUM": 27,
+   "SOFT": 24
+  },
+  "Hungaroring": {
+   "HARD": 38,
+   "MEDIUM": 30,
+   "SOFT": 15
+  },
+  "Imola": {
+   "HARD": 50,
+   "MEDIUM": 31
+  },
+  "Interlagos": {
+   "MEDIUM": 29,
+   "SOFT": 27
+  },
+  "Jeddah": {
+   "HARD": 43,
+   "MEDIUM": 32,
+   "SOFT": 17
+  },
+  "Las Vegas": {
+   "HARD": 29,
+   "MEDIUM": 18,
+   "SOFT": 8
+  },
+  "Lusail": {
+   "HARD": 22,
+   "MEDIUM": 35,
+   "SOFT": 17
+  },
+  "Melbourne": {
+   "HARD": 24,
+   "MEDIUM": 6,
+   "SOFT": 7
+  },
+  "Mexico City": {
+   "HARD": 45,
+   "MEDIUM": 38
+  },
+  "Miami": {
+   "HARD": 45,
+   "MEDIUM": 29,
+   "SOFT": 21
+  },
+  "Monte Carlo": {
+   "HARD": 78,
+   "MEDIUM": 77
+  },
+  "Montreal": {
+   "HARD": 39,
+   "MEDIUM": 31
+  },
+  "Monza": {
+   "HARD": 38,
+   "MEDIUM": 21
+  },
+  "Sakhir": {
+   "HARD": 26,
+   "SOFT": 20
+  },
+  "Shanghai": {
+   "HARD": 34,
+   "MEDIUM": 19,
+   "SOFT": 18
+  },
+  "Silverstone": {
+   "HARD": 27,
+   "MEDIUM": 33,
+   "SOFT": 24
+  },
+  "Singapore": {
+   "HARD": 42,
+   "MEDIUM": 36,
+   "SOFT": 24
+  },
+  "Spa-Francorchamps": {
+   "HARD": 30,
+   "MEDIUM": 20,
+   "SOFT": 22
+  },
+  "Spielberg": {
+   "HARD": 32,
+   "MEDIUM": 27
+  },
+  "Suzuka": {
+   "HARD": 27,
+   "MEDIUM": 20,
+   "SOFT": 14
+  },
+  "Yas Marina Circuit": {
+   "HARD": 35,
+   "MEDIUM": 25
+  },
+  "Zandvoort": {
+   "HARD": 48,
+   "MEDIUM": 31,
+   "SOFT": 23
+  }
+ },
+ "stint_norm_default": {
+  "HARD": 41,
+  "MEDIUM": 30,
+  "SOFT": 23
+ },
+ "stop_beta": [
+  -5.498936879709746,
+  4.806999836319951,
+  -1.3275726792231997
+ ],
+ "wear": {
+  "Austin": 0.02037565625097092,
+  "Baku": -0.0002949424892253904,
+  "Catalunya": 0.05929489159482922,
+  "Hungaroring": 0.051032708851765515,
+  "Imola": 0.062206560138194096,
+  "Interlagos": 0.05575688448132053,
+  "Jeddah": -0.007134767455202774,
+  "Las Vegas": 0.017695304614103072,
+  "Lusail": -0.02168557100469949,
+  "Melbourne": 0.021409898014060284,
+  "Mexico City": 0.05445860566093792,
+  "Miami": 0.015084238219493624,
+  "Monte Carlo": 0.00673583080042808,
+  "Montreal": 0.020180088407497545,
+  "Monza": 0.03928378342052437,
+  "Sakhir": 0.09385318659686863,
+  "Shanghai": 0.09236333234351,
+  "Silverstone": 0.016350082010063997,
+  "Singapore": 0.02802665266994942,
+  "Spa-Francorchamps": 0.0745600036550806,
+  "Spielberg": 0.06641738597759007,
+  "Suzuka": 0.09137351644877545,
+  "Yas Marina Circuit": 0.05764205681224922,
+  "Zandvoort": 0.04149237159396226
+ },
+ "wear_default": 0.04373506493506458
+}
