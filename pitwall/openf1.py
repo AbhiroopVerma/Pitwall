@@ -1,7 +1,7 @@
 """Fetch historical race laps from OpenF1 into a compact bundled dataset.
 
 No login is needed for historical data. Run once, the result is checked in so
-the dashboard and the training script work offline::
+fitting, scoring and replays work offline::
 
     python -m pitwall.openf1 --years 2023 2024 2025
 
