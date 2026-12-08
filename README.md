@@ -22,6 +22,28 @@ LAP 20/50  PIA vs LEC  [CYCLE]
 *2025 Las Vegas, real data. PIA boxed at the end of lap 21, LEC answered 3 laps later, and PIA
 came out ahead and won the pair by 3.0 s.*
 
+## Dashboard
+
+```bash
+python -m pitwall.dashboard        # opens http://127.0.0.1:8050
+```
+
+![PITWALL dashboard](docs/dashboard.jpg)
+
+It plays any bundled race lap by lap like a live feed: play/pause, 1-5 s per lap or real race
+pace, scrub with the slider or the arrow keys, space to pause. Every lap it shows:
+
+- **The call** (box this lap / plan a stop / stay out) and P(ahead at the flag) for each option
+- **Gap, pace and pit loss**, and where we would rejoin if we boxed now
+- **N\*** with the chance the rival stays out that long, or their undercut threat when we lead
+- **Both cars:** tyre, stint length against the normal stint here, pace, the gain from a new set
+- **The rival's stop odds** for each coming lap, if we stay out and if we box (their cover)
+- **Charts** of P(ahead) and the gap so far, with both cars' real stops marked
+- **Running order** with tyres, the timeline of every call so far, and the race log
+
+The engine answers from laps up to the one shown, and the page draws nothing past it. Only the
+standard library is used, so there is nothing extra to install.
+
 ## Run it
 
 ```bash
@@ -143,6 +165,7 @@ the team really took: Brier 0.169 vs 0.187 for a fitted gap/√(laps left) basel
 | `pitwall/fit.py` | ~380 | Learns every parameter from 2023-24 |
 | `pitwall/evaluate.py` | ~210 | Scores each part on 2025-26 against baselines |
 | `pitwall/run.py` | ~140 | Replays a race in the terminal |
+| `pitwall/dashboard.py`, `pitwall/web/` | ~200 + page | The live replay dashboard |
 | `pitwall/openf1.py` | ~190 | Refetches the bundled data from OpenF1 |
 
 ## Licence

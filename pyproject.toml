@@ -7,6 +7,7 @@ dependencies = ["numpy", "pandas"]
 
 [project.scripts]
 pitwall = "pitwall.run:main"
+pitwall-dashboard = "pitwall.dashboard:main"
 
 [project.optional-dependencies]
 dev = ["pytest"]
@@ -19,4 +20,4 @@ build-backend = "setuptools.build_meta"
 packages = ["pitwall"]
 
 [tool.setuptools.package-data]
-pitwall = ["assets/*"]
+pitwall = ["assets/*", "web/*"]

@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PITWALL · live pit-cycle dashboard</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
+
+  <header class="glass topbar">
+    <div class="brand">
+      <div class="logo">PIT<span>WALL</span></div>
+      <div class="tag">1v1 pit-cycle engine</div>
+    </div>
+    <form class="pickers" id="pickers">
+      <label>Season<select id="year"></select></label>
+      <label class="wide">Race<select id="circuit"></select></label>
+      <label>Us<select id="us"></select></label>
+      <button type="button" class="ghost icon" id="swap" title="Swap cars">⇄</button>
+      <label>Rival<select id="them"></select></label>
+      <button type="submit" class="primary">Load race</button>
+    </form>
+  </header>
+
+  <section class="glass player" id="player">
+    <div class="controls">
+      <button class="ghost icon" id="back" title="Previous lap (←)">⏮</button>
+      <button class="play" id="play" title="Play / pause (space)">▶</button>
+      <button class="ghost icon" id="fwd" title="Next lap (→)">⏭</button>
+    </div>
+    <div class="lapbox">
+      <div class="lapnum"><span>LAP</span> <b id="lapnow">–</b><span id="laptotal">/ –</span></div>
+      <div class="live" id="live"><i></i><span>REPLAY PAUSED</span></div>
+    </div>
+    <div class="scrub">
+      <input type="range" id="slider" min="2" max="2" value="2" aria-label="Lap">
+      <div class="tick" id="tick"><div></div></div>
+    </div>
+    <label class="speed">Speed
+      <select id="speed">
+        <option value="1000">1 s per lap</option>
+        <option value="2500" selected>2.5 s per lap</option>
+        <option value="5000">5 s per lap</option>
+        <option value="race">Real race pace</option>
+      </select>
+    </label>
+    <div class="flag" id="flag" hidden>SAFETY CAR</div>
+  </section>
+
+  <main class="grid" id="grid">
+    <article class="glass card call" id="callcard">
+      <div class="label">Pit-wall call <span class="phase" id="phase">–</span></div>
+      <div class="callword" id="callword">Load a race</div>
+      <div class="callwhy" id="callwhy">Pick a race and two cars, then press play.</div>
+      <div class="callstats">
+        <div><span>P(ahead at flag)</span><b id="pbest">–</b></div>
+        <div><span>If we stay out</span><b id="pwait">–</b></div>
+        <div><span>After the pit cycle</span><b id="pcycle">–</b></div>
+      </div>
+    </article>
+
+    <article class="glass card gapcard">
+      <div class="label">Gap to rival</div>
+      <div class="big" id="gapbig">–</div>
+      <div class="sub" id="gapsub">&nbsp;</div>
+      <dl class="kv">
+        <dt>Pace vs rival, now</dt><dd id="kpi">–</dd>
+        <dt>Pace on equal tyres</dt><dd id="kbase">–</dd>
+        <dt>Pit loss here</dt><dd id="kloss">–</dd>
+        <dt>Box now, rejoin</dt><dd id="krejoin">–</dd>
+      </dl>
+    </article>
+
+    <article class="glass card undercut">
+      <div class="label" id="uclabel">Undercut</div>
+      <div class="big" id="ucbig">–</div>
+      <div class="sub" id="ucsub">&nbsp;</div>
+      <div class="meter"><div id="ucmeter"></div></div>
+      <div class="meterlabel" id="ucmeterlabel">&nbsp;</div>
+      <dl class="kv">
+        <dt>New set worth</dt><dd id="kd">–</dd>
+        <dt>Passing here, equal tyres</dt><dd id="kpass">–</dd>
+        <dt>Laps followed without passing</dt><dd id="kfollow">–</dd>
+      </dl>
+    </article>
+
+    <article class="glass card car" id="carus"></article>
+    <article class="glass card car" id="carthem"></article>
+
+    <article class="glass card options">
+      <div class="label">Options, ranked by P(ahead at the flag)</div>
+      <div id="options" class="opts"></div>
+      <div class="legend"><span class="sw box"></span>box options <span class="sw stay"></span>stay out <span class="sw thin"></span>after the pit cycle</div>
+    </article>
+
+    <article class="glass card chart winchart">
+      <div class="label">P(ahead at the flag), lap by lap</div>
+      <div class="legend"><span class="sw box"></span>Box this lap <span class="sw stay"></span>Stay out <span class="sw mark us"></span>our stop <span class="sw mark them"></span>rival stop</div>
+      <div class="plot" id="winplot"></div>
+    </article>
+
+    <article class="glass card chart rivalchart">
+      <div class="label">Chance the rival boxes at the end of each lap</div>
+      <div class="legend"><span class="sw stay"></span>if we stay out <span class="sw box"></span>if we box this lap</div>
+      <div class="plot" id="rivalplot"></div>
+      <div class="hint" id="rivalhint">&nbsp;</div>
+    </article>
+
+    <article class="glass card chart gapchart">
+      <div class="label">Gap to rival (+ we trail), lap by lap</div>
+      <div class="plot" id="gapplot"></div>
+    </article>
+
+    <article class="glass card field">
+      <div class="label">Running order</div>
+      <div class="tablewrap"><table id="field"><thead><tr><th>P</th><th>Car</th><th>Int.</th><th>Tyre</th><th>Stops</th></tr></thead><tbody></tbody></table></div>
+    </article>
+
+    <article class="glass card notes">
+      <div class="label">Race timeline: calls and real stops</div>
+      <div class="timeline" id="timeline"></div>
+      <div class="legend"><span class="sw box"></span>box this lap <span class="sw plan"></span>plan a stop <span class="sw stay"></span>stay out <span class="sw mark us"></span>we really boxed <span class="sw mark them"></span>rival really boxed <span class="sw sc"></span>safety car</div>
+      <div class="label second">Why</div>
+      <ul id="explain" class="explain"></ul>
+      <div class="label second">Race log</div>
+      <ul id="log" class="log"></ul>
+    </article>
+  </main>
+
+  <footer class="foot" id="foot">Each call uses only laps up to the one shown. Real stops appear as they happen.</footer>
+  <div class="tooltip" id="tooltip" role="status"></div>
+  <div class="loading" id="loading" hidden><div class="spinner"></div><span>Running the engine over every lap…</span></div>
+  <script src="/app.js"></script>
+</body>
+</html>

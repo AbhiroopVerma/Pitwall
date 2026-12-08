@@ -75,3 +75,27 @@ def test_full_replay_runs_fast():
     per_call = (time.perf_counter() - start) / len(calls)
     assert sum(c is not None for c in calls) > 30
     assert per_call < 0.5
+
+
+def test_dashboard_api_serves_page_and_calls():
+    import json
+    import threading
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+    from pitwall.dashboard import Handler
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    get = lambda path: urllib.request.urlopen(base + path).read()
+    try:
+        assert b"PITWALL" in get("/")
+        assert b"lineChart" in get("/app.js")
+        q = "year=2025&circuit=Monza&us=NOR&them=PIA"
+        race = json.loads(get(f"/api/race?{q}"))
+        assert race["laps_total"] == 53 and len(race["rows"]) > 40
+        lap = json.loads(get(f"/api/lap?{q}&lap=20"))
+        assert lap["ok"] and lap["decision"]["call"] and lap["field"]
+        assert all(0 <= o["p_flag"] <= 1 for o in lap["decision"]["options"])
+    finally:
+        server.shutdown()
