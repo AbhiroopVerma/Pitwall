@@ -1,0 +1,464 @@
+// PITWALL dashboard: plays a real race lap by lap and shows the engine's call each lap.
+// The engine answers from laps <= the lap shown; this page draws nothing past that lap.
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const S = {
+  races: [], summary: null, lap: null, first: 2, last: 2,
+  playing: false, timer: null, details: new Map(), key: "",
+};
+const pct = (x) => (x == null ? "–" : `${Math.round(x * 100)}%`);
+const sec = (x, d = 1) => (x == null ? "–" : `${x > 0 ? "+" : x < 0 ? "−" : "±"}${Math.abs(x).toFixed(d)}s`);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const tyreLetter = (c) => (c && c !== "?" ? c[0] : "?");
+
+async function api(path) {
+  const r = await fetch(path);
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  return r.json();
+}
+
+// ---------------------------------------------------------------- pickers
+async function init() {
+  S.races = await api("/api/races");
+  const years = [...new Set(S.races.map((r) => r.year))].sort((a, b) => b - a);
+  $("year").innerHTML = years.map((y) => `<option>${y}</option>`).join("");
+  const h = decodeURIComponent(location.hash.slice(1)).split("/");
+  const want = h.length >= 4 ? { year: +h[0], circuit: h[1], us: h[2], them: h[3], lap: +h[4] || null }
+    : { year: 2025, circuit: "Las Vegas", us: "PIA", them: "LEC", lap: 18 };
+  $("year").value = String(want.year);
+  fillCircuits(want.circuit);
+  await fillCars(want.us, want.them);
+  await loadRace(want.lap);
+}
+
+function fillCircuits(pick) {
+  const y = +$("year").value;
+  const list = S.races.filter((r) => r.year === y);
+  $("circuit").innerHTML = list.map((r) => `<option value="${esc(r.circuit)}">${esc(r.circuit)}${r.dry ? "" : " (wet)"}</option>`).join("");
+  if (pick && list.some((r) => r.circuit === pick)) $("circuit").value = pick;
+}
+
+async function fillCars(us, them) {
+  const d = await api(`/api/cars?year=${$("year").value}&circuit=${encodeURIComponent($("circuit").value)}`);
+  const opts = d.cars.map((c) => `<option>${c}</option>`).join("");
+  $("us").innerHTML = opts; $("them").innerHTML = opts;
+  $("us").value = d.cars.includes(us) ? us : d.cars[0];
+  $("them").value = d.cars.includes(them) && them !== $("us").value ? them : d.cars.find((c) => c !== $("us").value);
+}
+
+$("year").addEventListener("change", async () => { fillCircuits(); await fillCars(); });
+$("circuit").addEventListener("change", () => fillCars($("us").value, $("them").value));
+$("swap").addEventListener("click", () => { const a = $("us").value; $("us").value = $("them").value; $("them").value = a; });
+$("pickers").addEventListener("submit", (e) => { e.preventDefault(); loadRace(); });
+
+async function loadRace(startLap) {
+  pause();
+  const year = $("year").value, circuit = $("circuit").value, us = $("us").value, them = $("them").value;
+  if (us === them) { alert("Pick two different cars."); return; }
+  $("loading").hidden = false;
+  try {
+    S.summary = await api(`/api/race?year=${year}&circuit=${encodeURIComponent(circuit)}&us=${us}&them=${them}`);
+  } finally { $("loading").hidden = true; }
+  S.key = `year=${year}&circuit=${encodeURIComponent(circuit)}&us=${us}&them=${them}`;
+  S.details = new Map();
+  const rows = S.summary.rows;
+  S.first = rows[0].lap; S.last = rows[rows.length - 1].lap;
+  $("slider").min = S.first; $("slider").max = S.last;
+  $("laptotal").textContent = `/ ${S.summary.laps_total}`;
+  $("foot").textContent = `${year} ${circuit} · ${us} (us) vs ${them} · parameters fitted on ${S.summary.fitted_on}` +
+    (S.summary.dry ? "" : " · wet running in this race: the models cover dry running only") +
+    ` · each call uses only laps up to the one shown`;
+  setLap(Math.min(Math.max(startLap || S.first, S.first), S.last));
+}
+
+// ---------------------------------------------------------------- playback
+function delayFor(lap) {
+  const v = $("speed").value;
+  if (v !== "race") return +v;
+  const row = S.summary.rows.find((r) => r.lap === lap + 1);
+  return Math.max(20000, Math.min(180000, ((row && row.lap_time) || 90) * 1000));
+}
+let tickStart = 0, tickLen = 1, raf = null;
+function animateTick() {
+  const f = Math.min(1, (performance.now() - tickStart) / tickLen);
+  $("tick").firstElementChild.style.width = `${f * 100}%`;
+  if (S.playing) raf = requestAnimationFrame(animateTick);
+}
+function schedule() {
+  clearTimeout(S.timer);
+  if (!S.playing) return;
+  if (S.lap >= S.last) { pause(); return; }
+  tickLen = delayFor(S.lap); tickStart = performance.now();
+  cancelAnimationFrame(raf); raf = requestAnimationFrame(animateTick);
+  S.timer = setTimeout(() => { setLap(S.lap + 1); schedule(); }, tickLen);
+}
+function play() {
+  if (!S.summary) return;
+  if (S.lap >= S.last) setLap(S.first);
+  S.playing = true; $("play").classList.add("on"); $("play").textContent = "❚❚";
+  $("live").classList.add("on"); $("live").lastElementChild.textContent = "LIVE REPLAY";
+  schedule();
+}
+function pause() {
+  S.playing = false; clearTimeout(S.timer); cancelAnimationFrame(raf);
+  $("play").classList.remove("on"); $("play").textContent = "▶";
+  $("live").classList.remove("on"); $("live").lastElementChild.textContent = "REPLAY PAUSED";
+  $("tick").firstElementChild.style.width = "0";
+}
+$("play").addEventListener("click", () => (S.playing ? pause() : play()));
+$("back").addEventListener("click", () => S.summary && setLap(Math.max(S.first, S.lap - 1)));
+$("fwd").addEventListener("click", () => S.summary && setLap(Math.min(S.last, S.lap + 1)));
+$("slider").addEventListener("input", (e) => setLap(+e.target.value));
+$("speed").addEventListener("change", () => S.playing && schedule());
+document.addEventListener("keydown", (e) => {
+  if (["SELECT", "INPUT"].includes(document.activeElement.tagName) && e.key !== " ") return;
+  if (e.key === " ") { e.preventDefault(); S.playing ? pause() : play(); }
+  if (e.key === "ArrowRight") $("fwd").click();
+  if (e.key === "ArrowLeft") $("back").click();
+});
+
+function setLap(lap) {
+  S.lap = lap;
+  $("slider").value = lap; $("lapnow").textContent = lap;
+  history.replaceState(null, "", `#${S.summary.year}/${S.summary.circuit}/${S.summary.us}/${S.summary.them}/${lap}`);
+  drawHistory();
+  getDetail(lap).then((d) => { if (S.lap === lap) renderDetail(d); });
+  if (lap + 1 <= S.last) getDetail(lap + 1);
+}
+
+function getDetail(lap) {
+  if (!S.details.has(lap)) S.details.set(lap, api(`/api/lap?${S.key}&lap=${lap}`));
+  return S.details.get(lap);
+}
+
+// ---------------------------------------------------------------- one lap
+function renderDetail(x) {
+  const sm = S.summary, us = sm.us, them = sm.them;
+  $("flag").hidden = !(x.decision && x.decision.flag);
+  if (!x.ok) {
+    if (S.lap >= S.last) {
+      const R = sm.result;
+      setCall(R.gap < 0 ? "stay" : "plan", "CHEQUERED FLAG",
+        `${us} finished ${R.gap < 0 ? "ahead of" : "behind"} ${them} by ${Math.abs(R.gap).toFixed(1)}s.`, "FINISH");
+    } else {
+      setCall("stay", "No call yet", "Not enough clean laps to measure pace yet.", "–");
+    }
+    ["pbest", "pwait", "pcycle", "ucbig", "gapbig"].forEach((id) => ($(id).textContent = "–"));
+    $("ucsub").textContent = $("gapsub").textContent = "\u00a0"; meter(null, "");
+    $("options").innerHTML = ""; $("rivalplot").innerHTML = ""; $("rivalhint").textContent = "\u00a0";
+    renderField(x.field, null);
+    return;
+  }
+  const d = x.decision;
+  const best = d.options.reduce((a, b) => (b.p_flag > a.p_flag ? b : a));
+  const pick = d.options.find((o) => o.label === d.why) || best;
+  const wait = d.options.find((o) => o.box_lap == null);
+  const boxNow = d.options.find((o) => o.box_lap === d.lap + 1);
+  const kind = d.call.startsWith("BOX") ? "box" : d.call.startsWith("PLAN") ? "plan" : "stay";
+  setCall(kind, d.call, reason(d, pick), d.phase.replace("_", " "));
+  $("pbest").textContent = pct(pick.p_flag);
+  $("pwait").textContent = wait ? pct(wait.p_flag) : "–";
+  $("pcycle").textContent = pct(pick.p_cycle);
+
+  // gap card
+  $("gapbig").textContent = sec(d.gap);
+  $("gapbig").style.color = d.gap > 0 ? "#ff9cc5" : "#6ff0dc";
+  $("gapsub").textContent = `${d.gap > 0 ? "behind" : "ahead of"} ${them}` + (d.us.just_boxed || d.them.just_boxed ? " (out-lap loss counted)" : "");
+  $("kpi").textContent = `${sec(d.pi, 2)}/lap ${d.pi > 0 ? "slower" : "faster"}`;
+  $("kbase").textContent = d.base_pi == null ? "–" : `${sec(d.base_pi, 2)}/lap`;
+  $("kloss").textContent = `${d.loss.toFixed(1)}s` + (d.flag ? ` (${d.flag} cheaper)` : "");
+  $("krejoin").textContent = !boxNow ? "–" : boxNow.traffic_car
+    ? `behind ${boxNow.traffic_car}, −${boxNow.traffic.toFixed(1)}s` : "clear air";
+
+  // undercut / defence card
+  const cyc = d.phase === "CYCLE";
+  if (cyc && d.gap > 0) {
+    $("uclabel").textContent = "Undercut: laps they must stay out";
+    $("ucbig").textContent = d.nstar == null ? "∞" : `${d.nstar}+`;
+    $("ucsub").textContent = d.nstar == null ? "The new-set gain never covers the gap." : `${them} must stay out ${d.nstar}+ laps after we box`;
+    meter(d.p_stay_nstar, d.nstar == null ? "" : `Chance they stay out that long: ${pct(d.p_stay_nstar)}`);
+  } else if (cyc) {
+    $("uclabel").textContent = "Defence: their undercut";
+    $("ucbig").textContent = d.their_nstar == null ? "safe" : `${d.their_nstar}+`;
+    $("ucsub").textContent = d.their_nstar == null ? `${them} cannot undercut from there.`
+      : `${them}'s undercut works if we stay out ${d.their_nstar}+ laps after they box`;
+    meter(d.their_nstar == null ? 1 : d.their_nstar > 1 ? 0.8 : 0.15,
+      d.their_nstar == null ? "" : d.their_nstar > 1 ? "Covering next lap holds the position" : "Covering next lap does NOT hold it");
+  } else {
+    const t = { THEY_STOPPED: [`${them} has stopped`, "Every lap we stay out costs us the new-set gain."],
+      WE_STOPPED: ["Our stop is done", `${them} still has to stop.`],
+      NO_CYCLE: ["No stops left", "Position now changes only on track."] }[d.phase] || ["–", ""];
+    $("uclabel").textContent = "Pit cycle"; $("ucbig").textContent = t[0]; $("ucsub").textContent = t[1];
+    meter(null, "");
+  }
+  $("ucbig").style.fontSize = $("ucbig").textContent.length > 6 ? "26px" : "";
+  $("kd").textContent = `${d.d_us.toFixed(2)}s/lap`;
+  $("kpass").textContent = `${pct(x.circuit.pass_equal)}/lap · 10 laps fresher ${pct(x.circuit.pass_10_fresher)}`;
+  $("kfollow").textContent = d.followed ? `${d.followed}` : "0";
+
+  renderCar($("carus"), d.us, "US", x.norms, d.d_us);
+  renderCar($("carthem"), d.them, "RIVAL", x.norms, d.d_them);
+  renderOptions(d, pick);
+  renderRival(x, d);
+  renderField(x.field, boxNow && boxNow.traffic_car);
+  $("explain").innerHTML = x.explain.map((l) => `<li>${esc(l)}</li>`).join("");
+}
+
+function reason(d, pick) {
+  if (d.call.startsWith("BOX")) return `Boxing now beats waiting: ${pct(pick.p_flag)} vs ${pct((d.options.find((o) => o.box_lap == null) || {}).p_flag)} to be ahead at the flag.`;
+  if (d.call.startsWith("PLAN")) return `Best stop is a few laps away (${pick.label}).`;
+  if (d.phase === "NO_CYCLE") return "No stops left for either car: hold position.";
+  return `Waiting keeps every option open: ${pick.label}.`;
+}
+
+function setCall(kind, word, why, phase) {
+  const c = $("callcard");
+  c.classList.remove("box", "plan", "stay"); c.classList.add(kind);
+  $("callword").textContent = word; $("callwhy").textContent = why; $("phase").textContent = phase;
+}
+
+function meter(v, label) {
+  $("ucmeter").style.width = v == null ? "0" : `${Math.round(v * 100)}%`;
+  $("ucmeterlabel").textContent = label || " ";
+}
+
+function renderCar(el, c, role, norms, gain) {
+  const L = tyreLetter(c.compound);
+  const norm = norms[c.compound] || null;
+  const f = norm ? Math.min(1, c.age / norm) : 0;
+  el.innerHTML = `
+    <div class="head"><div class="code">${esc(c.code)}</div><div class="role">${role}</div></div>
+    <div class="tyrerow">
+      <div class="tyre ${L}">${L}</div>
+      <div class="stint ${L}" style="--tc: var(--${(c.compound || "").toLowerCase()}, #888)">
+        <div>${c.compound === "?" ? "New set (compound not yet shown)" : `${esc(c.compound)} · ${c.age} laps`}</div>
+        <div class="bar"><div style="width:${f * 100}%"></div></div>
+        <small>${norm ? `${c.age} of a normal ${norm}-lap stint here` : "&nbsp;"}</small>
+      </div>
+    </div>
+    <dl class="kv">
+      <dt>Pace (fuel-corrected)</dt><dd>${c.pace.toFixed(2)}s</dd>
+      <dt>Stops so far</dt><dd>${c.stops.length ? c.stops.map((s) => `lap ${s}`).join(", ") : "none"}</dd>
+      <dt>A new set would gain</dt><dd>${gain.toFixed(2)}s/lap</dd>
+    </dl>
+    ${c.needs_stop ? '<span class="pill warn">needs a stop</span>' : '<span class="pill ok">can reach the flag</span>'}
+    ${c.just_boxed ? '<span class="pill">in the pits</span>' : ""}`;
+}
+
+function renderOptions(d, pick) {
+  const opts = [...d.options].sort((a, b) => b.p_flag - a.p_flag);
+  $("options").innerHTML = opts.map((o) => {
+    const color = o.box_lap == null ? "var(--stay)" : "var(--box)";
+    const extra = [o.traffic_car ? `traffic: ${o.traffic_car}, −${o.traffic.toFixed(1)}s` : "", o.note].filter(Boolean).join(" · ");
+    return `<div class="opt ${o === pick ? "pick" : ""}" data-tip="${esc(o.label)}|${pct(o.p_flag)}|${pct(o.p_cycle)}|${esc(extra || "clear")}">
+      <div class="name">${o === pick ? "▸ " : ""}${esc(o.label)}${extra ? `<small>${esc(extra)}</small>` : ""}</div>
+      <div class="bars"><div class="b" style="--c:${color};width:${o.p_flag * 100}%"></div>
+        <div class="b thin" style="--c:${color};width:${o.p_cycle * 100}%"></div></div>
+      <div class="v">${pct(o.p_flag)}</div></div>`;
+  }).join("");
+  document.querySelectorAll(".opt").forEach((el) => {
+    const [n, a, b, t] = el.dataset.tip.split("|");
+    tipOn(el, () => `<b>${n}</b><div class="row"><span>P(ahead at flag)</span><span>${a}</span></div>
+      <div class="row"><span>P(ahead after cycle)</span><span>${b}</span></div><div class="row"><span>Rejoin</span><span>${t}</span></div>`);
+  });
+}
+
+function renderField(rows, trafficCar) {
+  $("field").querySelector("tbody").innerHTML = (rows || []).map((r) => {
+    const cls = r.us ? "us" : r.them ? "them" : r.car === trafficCar ? "traffic" : "";
+    const intv = r.pos === 1 ? "Leader" : r.laps_down ? `+${r.laps_down} lap${r.laps_down > 1 ? "s" : ""}` : `+${r.interval.toFixed(1)}`;
+    const L = tyreLetter(r.compound);
+    return `<tr class="${cls}"><td>${r.pos}</td><td><b>${esc(r.car)}</b>${r.pit ? '<span class="pitflag">PIT</span>' : ""}${r.car === trafficCar ? '<span class="pitflag">traffic if we box</span>' : ""}</td>
+      <td>${intv}</td><td><div class="tyrecell"><span class="tyre sm ${L}">${L}</span>${r.age}</div></td><td>${r.stops}</td></tr>`;
+  }).join("");
+}
+
+// ---------------------------------------------------------------- history (laps up to now)
+function drawHistory() {
+  const sm = S.summary;
+  const rows = sm.rows.filter((r) => r.lap <= S.lap);
+  const stops = { us: [], them: [] };
+  // a row's events happen on the next lap: show them only once that lap has been raced
+  sm.rows.forEach((r) => r.lap + 1 <= S.lap && r.events.forEach((e) => {
+    if (e === `${sm.us} boxed`) stops.us.push(r.lap + 1);
+    if (e === `${sm.them} boxed`) stops.them.push(r.lap + 1);
+  }));
+  const marks = [...stops.us.filter((l) => l <= S.lap).map((x) => ({ x, color: "var(--us)", label: `${sm.us} boxed` })),
+    ...stops.them.filter((l) => l <= S.lap).map((x) => ({ x, color: "var(--them)", label: `${sm.them} boxed` }))];
+  const xr = [S.first, sm.laps_total];
+  lineChart($("winplot"), {
+    x: xr, y: [0, 1], yTicks: [0, .25, .5, .75, 1], yFmt: pct, marks, now: S.lap,
+    series: [{ name: "Box this lap", color: "var(--box)", pts: rows.filter((r) => r.box_now != null).map((r) => [r.lap, r.box_now]) },
+      { name: "Stay out", color: "var(--stay)", pts: rows.filter((r) => r.wait != null).map((r) => [r.lap, r.wait]) }],
+    extra: (lap) => { const r = sm.rows.find((q) => q.lap === lap); return r && r.call ? `Call: ${r.call}` : ""; },
+  });
+  const gaps = rows.filter((r) => r.raw_gap != null).map((r) => [r.lap, r.raw_gap]);
+  const g = gaps.map((p) => p[1]);
+  const lo = Math.min(-2, ...g), hi = Math.max(2, ...g);
+  const span = niceTicks(lo, hi);
+  lineChart($("gapplot"), {
+    x: xr, y: [span[0], span[span.length - 1]], yTicks: span, yFmt: (v) => `${v > 0 ? "+" : ""}${v}s`, marks, now: S.lap, zero: true,
+    series: [{ name: "Gap", color: "var(--gapline)", pts: gaps }],
+  });
+  drawTimeline(stops);
+  const log = [];
+  sm.rows.forEach((r) => r.lap + 1 <= S.lap && r.events.forEach((e) => log.push(`Lap ${r.lap + 1}: ${e}`)));
+  if (S.lap >= S.last) {
+    const R = sm.result;
+    log.push(`<span class="result">Final: ${sm.us} ${R.gap < 0 ? "ahead of" : "behind"} ${sm.them} by ${Math.abs(R.gap).toFixed(1)}s</span>`);
+  }
+  $("log").innerHTML = log.length ? log.reverse().map((l) => `<li class="${l.includes("result") ? "result" : ""}">${l.startsWith("<") ? l : esc(l)}</li>`).join("")
+    : "<li>No stops yet.</li>";
+}
+
+function drawTimeline(stops) {
+  const sm = S.summary;
+  $("timeline").innerHTML = sm.rows.map((r) => {
+    const shown = r.lap <= S.lap;
+    const c = !shown || !r.call ? "" : r.call.startsWith("BOX") ? "c-box" : r.call.startsWith("PLAN") ? "c-plan" : "c-stay";
+    const mu = shown && stops.us.includes(r.lap) ? '<span class="m us"></span>' : "";
+    const mt = shown && stops.them.includes(r.lap) ? '<span class="m them"></span>' : "";
+    const sc = shown && r.neutral ? "sc" : "";
+    return `<div class="cell ${c} ${sc} ${r.lap === S.lap ? "now" : ""}" data-lap="${r.lap}">${mu}${mt}</div>`;
+  }).join("");
+  $("timeline").querySelectorAll(".cell").forEach((el) => {
+    const lap = +el.dataset.lap, r = sm.rows.find((q) => q.lap === lap);
+    el.addEventListener("click", () => setLap(lap));
+    tipOn(el, () => lap > S.lap ? `<b>Lap ${lap}</b>not raced yet` :
+      `<b>Lap ${lap}</b>${r.call ? esc(r.call) : "no call"}${r.neutral ? "<br>safety car / VSC" : ""}`);
+  });
+}
+
+// ---------------------------------------------------------------- charts (plain SVG)
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function niceTicks(lo, hi) {
+  const step = [1, 2, 5, 10, 20, 50].find((s) => (hi - lo) / s <= 6) || 100;
+  const a = Math.floor(lo / step) * step, b = Math.ceil(hi / step) * step;
+  const out = []; for (let v = a; v <= b + 1e-9; v += step) out.push(+v.toFixed(6));
+  return out;
+}
+
+function lineChart(box, o) {
+  const W = box.clientWidth || 600, H = box.clientHeight || 240, m = { l: 44, r: 14, t: 10, b: 26 };
+  const X = (v) => m.l + (v - o.x[0]) / (o.x[1] - o.x[0]) * (W - m.l - m.r);
+  const Y = (v) => m.t + (1 - (v - o.y[0]) / (o.y[1] - o.y[0])) * (H - m.t - m.b);
+  box.innerHTML = "";
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img" }, box);
+  o.yTicks.forEach((v) => {
+    el("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: o.zero && v === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }, svg);
+    const t = el("text", { x: m.l - 8, y: Y(v) + 4, "text-anchor": "end" }, svg); t.textContent = o.yFmt(v);
+  });
+  const xs = niceTicks(o.x[0], o.x[1]).filter((v) => v >= o.x[0] && v <= o.x[1]);
+  xs.forEach((v) => { const t = el("text", { x: X(v), y: H - 6, "text-anchor": "middle" }, svg); t.textContent = v; });
+  el("line", { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, stroke: "var(--axis)" }, svg);
+  // not-yet-raced region
+  if (o.now < o.x[1]) el("rect", { x: X(o.now), y: m.t, width: X(o.x[1]) - X(o.now), height: H - m.t - m.b, fill: "rgba(255,255,255,0.025)" }, svg);
+  (o.marks || []).forEach((k) => el("line", { x1: X(k.x), x2: X(k.x), y1: m.t, y2: H - m.b, stroke: k.color, "stroke-width": 2, "stroke-dasharray": "3 3" }, svg));
+  o.series.forEach((s) => {
+    if (!s.pts.length) return;
+    // split into runs where laps are consecutive, so gaps in a series stay gaps
+    let d = "", prev = null;
+    s.pts.forEach(([x, y]) => { d += `${prev != null && x === prev + 1 ? "L" : "M"}${X(x).toFixed(1)},${Y(y).toFixed(1)}`; prev = x; });
+    el("path", { d, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    const [lx, ly] = s.pts[s.pts.length - 1];
+    el("circle", { cx: X(lx), cy: Y(ly), r: 4, fill: s.color, stroke: "#11152a", "stroke-width": 2 }, svg);
+  });
+  el("line", { x1: X(o.now), x2: X(o.now), y1: m.t, y2: H - m.b, stroke: "rgba(255,255,255,0.55)", "stroke-width": 1 }, svg);
+  // hover: crosshair + tooltip
+  const cross = el("line", { y1: m.t, y2: H - m.b, stroke: "rgba(255,255,255,0.5)", "stroke-width": 1, visibility: "hidden" }, svg);
+  const dots = o.series.map((s) => el("circle", { r: 4, fill: s.color, stroke: "#11152a", "stroke-width": 2, visibility: "hidden" }, svg));
+  const hit = el("rect", { x: m.l, y: 0, width: W - m.l - m.r, height: H, fill: "transparent" }, svg);
+  const tip = $("tooltip");
+  hit.addEventListener("mousemove", (e) => {
+    const r = svg.getBoundingClientRect();
+    const px = (e.clientX - r.left) * (W / r.width);
+    const lap = Math.round(o.x[0] + (px - m.l) / (W - m.l - m.r) * (o.x[1] - o.x[0]));
+    if (lap > o.now) { cross.setAttribute("visibility", "hidden"); dots.forEach((c) => c.setAttribute("visibility", "hidden")); tip.classList.remove("on"); return; }
+    cross.setAttribute("x1", X(lap)); cross.setAttribute("x2", X(lap)); cross.setAttribute("visibility", "visible");
+    let html = `<b>Lap ${lap}</b>`;
+    o.series.forEach((s, i) => {
+      const p = s.pts.find((q) => q[0] === lap);
+      if (p) { dots[i].setAttribute("cx", X(p[0])); dots[i].setAttribute("cy", Y(p[1])); dots[i].setAttribute("visibility", "visible"); }
+      else dots[i].setAttribute("visibility", "hidden");
+      html += `<div class="row"><span><i style="background:${s.color}"></i>${s.name}</span><span>${p ? o.yFmt(+p[1].toFixed(2)) : "–"}</span></div>`;
+    });
+    (o.marks || []).filter((k) => k.x === lap).forEach((k) => (html += `<div>${k.label}</div>`));
+    if (o.extra) { const t = o.extra(lap); if (t) html += `<div>${esc(t)}</div>`; }
+    showTip(html, e);
+  });
+  hit.addEventListener("mouseleave", () => { tip.classList.remove("on"); cross.setAttribute("visibility", "hidden"); dots.forEach((c) => c.setAttribute("visibility", "hidden")); });
+}
+
+function renderRival(x, d) {
+  const box = $("rivalplot");
+  const stay = (x.rival && x.rival.if_we_stay) || [], boxed = (x.rival && x.rival.if_we_box) || [];
+  box.innerHTML = "";
+  if (!stay.length) { $("rivalhint").textContent = `${S.summary.them} has no stop left to make.`; return; }
+  const laps = stay.map((p) => p[0]);
+  const ymax = Math.max(0.1, ...stay.map((p) => p[1]), ...boxed.map((p) => p[1]));
+  const yt = niceTicks(0, ymax * 100).map((v) => v / 100);
+  const W = box.clientWidth || 400, H = box.clientHeight || 210, m = { l: 40, r: 10, t: 10, b: 26 };
+  const n = laps.length, bw = (W - m.l - m.r) / n;
+  const Y = (v) => m.t + (1 - v / yt[yt.length - 1]) * (H - m.t - m.b);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}` }, box);
+  yt.forEach((v) => {
+    el("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: "var(--grid)" }, svg);
+    const t = el("text", { x: m.l - 8, y: Y(v) + 4, "text-anchor": "end" }, svg); t.textContent = pct(v);
+  });
+  // undercut works if they box at the end of lap >= d.lap + 1 + N*
+  const okFrom = d.phase === "CYCLE" && d.gap > 0 && d.nstar != null ? d.lap + 1 + d.nstar : null;
+  if (okFrom != null && okFrom <= laps[n - 1]) {
+    const i0 = laps.indexOf(okFrom);
+    el("rect", { x: m.l + i0 * bw, y: m.t, width: (n - i0) * bw, height: H - m.t - m.b, fill: "rgba(10,172,35,0.08)" }, svg);
+    const t = el("text", { x: m.l + i0 * bw + 6, y: m.t + 12 }, svg); t.textContent = "undercut works from here";
+  }
+  const tip = $("tooltip");
+  laps.forEach((lap, i) => {
+    const a = stay[i][1], b = boxed.length ? boxed[i][1] : null;
+    const gw = Math.max(2, bw / (b == null ? 1.6 : 2.6));
+    const x0 = m.l + i * bw + (bw - gw * (b == null ? 1 : 2) - (b == null ? 0 : 2)) / 2;
+    const bar = (x, v, c) => v > 0 && el("path", { d: roundTop(x, Y(v), gw, Y(0) - Y(v)), fill: c }, svg);
+    bar(x0, a, "var(--stay)");
+    if (b != null) bar(x0 + gw + 2, b, "var(--box)");
+    const t = el("text", { x: m.l + i * bw + bw / 2, y: H - 6, "text-anchor": "middle" }, svg); t.textContent = lap;
+    const hit = el("rect", { x: m.l + i * bw, y: m.t, width: bw, height: H - m.t - m.b, fill: "transparent" }, svg);
+    hit.addEventListener("mousemove", (e) => showTip(`<b>${S.summary.them} boxes at the end of lap ${lap}</b>
+      <div class="row"><span><i style="background:var(--stay)"></i>if we stay out</span><span>${pct(a)}</span></div>
+      ${b != null ? `<div class="row"><span><i style="background:var(--box)"></i>if we box this lap</span><span>${pct(b)}</span></div>` : ""}`, e));
+    hit.addEventListener("mouseleave", () => tip.classList.remove("on"));
+  });
+  el("line", { x1: m.l, x2: W - m.r, y1: Y(0), y2: Y(0), stroke: "var(--axis)" }, svg);
+  const tot = stay.reduce((s, p) => s + p[1], 0);
+  const cover = boxed.find((p) => p[0] === d.lap + 2);
+  $("rivalhint").textContent = `Chance ${S.summary.them} boxes in the next ${n} laps if we stay out: ${pct(tot)}.` +
+    (cover ? ` If we box this lap, chance they cover the lap after: ${pct(cover[1])}.` : "");
+}
+function roundTop(x, y, w, h) {
+  const r = Math.min(4, w / 2, h);
+  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+}
+
+function tipOn(node, html) {
+  node.addEventListener("mousemove", (e) => showTip(html(), e));
+  node.addEventListener("mouseleave", () => $("tooltip").classList.remove("on"));
+}
+function showTip(html, e) {
+  const t = $("tooltip");
+  t.innerHTML = html; t.classList.add("on");
+  const w = t.offsetWidth, h = t.offsetHeight;
+  let x = e.clientX + 14, y = e.clientY + 14;
+  if (x + w > innerWidth - 8) x = e.clientX - w - 14;
+  if (y + h > innerHeight - 8) y = e.clientY - h - 14;
+  t.style.left = `${x}px`; t.style.top = `${y}px`;
+}
+
+let rs = null;
+addEventListener("resize", () => { clearTimeout(rs); rs = setTimeout(() => S.summary && setLap(S.lap), 150); });
+init().catch((e) => { $("callword").textContent = "Could not reach the engine"; $("callwhy").textContent = String(e); });
