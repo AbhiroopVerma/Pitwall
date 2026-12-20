@@ -77,25 +77,58 @@ def test_full_replay_runs_fast():
     assert per_call < 0.5
 
 
-def test_dashboard_api_serves_page_and_calls():
+def test_export_builds_a_static_site(tmp_path):
     import json
-    import threading
-    import urllib.request
-    from http.server import ThreadingHTTPServer
-    from pitwall.dashboard import Handler
+    from pitwall.export import build
+    site = build(tmp_path / "site", verbose=False)
+    for name in ("index.html", "app.js", "engine.js", "style.css", "CNAME", ".nojekyll", "data/index.json"):
+        assert (site / name).exists(), name
+    index = json.loads((site / "data/index.json").read_text())
+    assert len(index["races"]) >= 80 and len(index["gh"]) == 7
+    assert all((site / "data/races" / r["file"]).exists() for r in index["races"])
+    html = (site / "index.html").read_text()
+    assert 'src="engine.js"' in html and 'href="/' not in html  # relative paths only
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{server.server_address[1]}"
-    get = lambda path: urllib.request.urlopen(base + path).read()
-    try:
-        assert b"PITWALL" in get("/")
-        assert b"lineChart" in get("/app.js")
-        q = "year=2025&circuit=Monza&us=NOR&them=PIA"
-        race = json.loads(get(f"/api/race?{q}"))
-        assert race["laps_total"] == 53 and len(race["rows"]) > 40
-        lap = json.loads(get(f"/api/lap?{q}&lap=20"))
-        assert lap["ok"] and lap["decision"]["call"] and lap["field"]
-        assert all(0 <= o["p_flag"] <= 1 for o in lap["decision"]["options"])
-    finally:
-        server.shutdown()
+
+JS_RUNNER = """
+const fs = require("fs"), path = require("path");
+const [site, file, us, them] = process.argv.slice(2);
+const P = require(path.resolve(site, "engine.js"));
+const idx = JSON.parse(fs.readFileSync(path.join(site, "data/index.json")));
+const race = new P.Race(JSON.parse(fs.readFileSync(path.join(site, "data/races", file))));
+const eng = new P.Engine(race, us, them, new P.Params(idx.params, idx.gh));
+const out = [];
+for (let t = 2; t < race.laps_total; t++) {
+  const d = eng.decide(t);
+  out.push(d ? [t, d.call, d.phase, d.nstar, d.options.map((o) => [o.label, o.p_flag, o.p_cycle])] : [t, null]);
+}
+console.log(JSON.stringify(out));
+"""
+
+
+@pytest.mark.parametrize("year,name,us,them", [
+    (2025, "las", "PIA", "LEC"), (2025, "monza", "NOR", "PIA"), (2026, "mel", "HAM", "HAD")])
+def test_browser_engine_matches_python(tmp_path, year, name, us, them):
+    """engine.js (what the website runs) must make the same calls as model.py."""
+    import json
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("Node.js not installed")
+    from pitwall.export import build, slug
+    site = build(tmp_path / "site", domain=None, verbose=False)
+    runner = tmp_path / "run.js"
+    runner.write_text(JS_RUNNER)
+    y, c = find_race(year, name)
+    js = json.loads(subprocess.check_output(["node", str(runner), str(site), slug(y, c) + ".json", us, them]))
+    eng = Engine(load_race(y, c), us, them, P)
+    for t, *rest in js:
+        d = eng.decide(t)
+        if not rest or rest[0] is None:
+            assert d is None
+            continue
+        call, phase, nstar, opts = rest
+        assert (d.call, d.phase, d.nstar) == (call, phase, nstar), t
+        assert [o.label for o in d.options] == [o[0] for o in opts]
+        for o, (_, pf, pc) in zip(d.options, opts):
+            assert o.p_flag == pytest.approx(pf, abs=1e-6) and o.p_cycle == pytest.approx(pc, abs=1e-6)

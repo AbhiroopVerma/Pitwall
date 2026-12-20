@@ -24,8 +24,11 @@ came out ahead and won the pair by 3.0 s.*
 
 ## Dashboard
 
+**Live at [pitwall.abhiroopverma.com](https://pitwall.abhiroopverma.com).** To preview it on your
+own computer:
+
 ```bash
-python -m pitwall.dashboard        # opens http://127.0.0.1:8050
+python -m pitwall.dashboard        # builds the site, opens http://127.0.0.1:8050
 ```
 
 ![PITWALL dashboard](docs/dashboard.jpg)
@@ -41,8 +44,15 @@ pace, scrub with the slider or the arrow keys, space to pause. Every lap it show
 - **Charts** of P(ahead) and the gap so far, with both cars' real stops marked
 - **Running order** with tyres, the timeline of every call so far, and the race log
 
-The engine answers from laps up to the one shown, and the page draws nothing past it. Only the
-standard library is used, so there is nothing extra to install.
+The engine answers from laps up to the one shown, and the page draws nothing past it.
+
+**How it is hosted.** The dashboard is a static site, so there is no server. `pitwall/web/engine.js`
+is a line-by-line JavaScript port of `model.py`, which runs in the visitor's browser (a whole race in
+about 0.1 s). `python -m pitwall.export` writes the page, the engine, the fitted parameters and
+every race as a small JSON file. On each push to `main`, the GitHub Actions workflow
+(`.github/workflows/pages.yml`) runs the tests, including one that checks `engine.js` makes the
+same calls as `model.py` on real races, then builds and publishes the site to GitHub Pages. Python
+stays the source of truth: refit with `python -m pitwall.fit`, push, and the site updates.
 
 ## Run it
 
@@ -53,7 +63,7 @@ python -m pitwall.run 2025 las PIA LEC                # replay every lap, real s
 python -m pitwall.run 2025 las PIA LEC --lap 20       # full breakdown of one call
 python -m pitwall.fit                                 # refit every parameter on 2023-24 (~2 min)
 python -m pitwall.evaluate                            # score on 2025-26 (~6 min)
-pytest test_pitwall.py
+pytest test_pitwall.py                                # parity tests need Node.js; skipped without it
 ```
 
 Each call uses only laps up to that point (a test scrambles the future and checks nothing
@@ -165,7 +175,9 @@ the team really took: Brier 0.169 vs 0.187 for a fitted gap/√(laps left) basel
 | `pitwall/fit.py` | ~380 | Learns every parameter from 2023-24 |
 | `pitwall/evaluate.py` | ~210 | Scores each part on 2025-26 against baselines |
 | `pitwall/run.py` | ~140 | Replays a race in the terminal |
-| `pitwall/dashboard.py`, `pitwall/web/` | ~200 + page | The live replay dashboard |
+| `pitwall/web/` | ~1.3k | The dashboard: page, styles, and `engine.js` (the engine, ported to JavaScript) |
+| `pitwall/export.py` | ~110 | Builds the dashboard as a static site for GitHub Pages |
+| `pitwall/dashboard.py` | ~60 | Builds and previews the site locally |
 | `pitwall/openf1.py` | ~190 | Refetches the bundled data from OpenF1 |
 
 ## Licence

@@ -7,3 +7,7 @@ pitwall/.venv/
 *.egg-info/
 Pasted 2026-11-02 at 8.30.59 PM.txt
 Screenshot 2026-07-12 at 20.50.13.pdf
+
+# built dashboard (python -m pitwall.export)
+site/
+_site/
