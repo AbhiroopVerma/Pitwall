@@ -4,8 +4,10 @@
     python -m pitwall.export --out _site     # what the GitHub Pages workflow runs
 
 Output:
-    index.html, style.css, app.js, engine.js   the page and the JavaScript engine (pitwall/web)
+    index.html, app.js, engine.js, style.css   the dashboard and the JavaScript engine (pitwall/web)
+    report.html, report.js                     the Report tab: the plain-words manual
     data/index.json                            races, fitted parameters, quadrature nodes
+    data/eval.json                             test scores (from evaluate.py), shown in the report
     data/races/<year>-<circuit>.json           one file per race: lap-by-car tables
     CNAME, .nojekyll                           for GitHub Pages on the custom domain
 
@@ -84,6 +86,9 @@ def build(out: Path, domain: str | None = DOMAIN, verbose: bool = True) -> Path:
     index = {"races": races, "params": asdict(p),
              "gh": [[float(a), float(b)] for a, b in zip(x, w / w.sum())]}
     (out / "data" / "index.json").write_text(json.dumps(index, separators=(",", ":")))
+    scores = ROOT / "assets" / "eval.json"  # test scores shown in the report tab
+    if scores.exists():
+        shutil.copy2(scores, out / "data" / "eval.json")
     (out / ".nojekyll").write_text("")
     if domain:
         (out / "CNAME").write_text(domain + "\n")

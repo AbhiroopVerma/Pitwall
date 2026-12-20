@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PITWALL · how it works</title>
+  <meta name="description" content="The full PITWALL manual in plain words: what data it uses, every step and every formula, worked through on a real race, and how well it does on races it has never seen.">
+  <meta name="theme-color" content="#070b18">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' x2='1'%3E%3Cstop offset='0' stop-color='%237cc4ff'/%3E%3Cstop offset='1' stop-color='%23ff6fa5'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='16' cy='16' r='12' fill='none' stroke='url(%23g)' stroke-width='5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="reportpage">
+  <div class="bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
+
+  <header class="glass topbar">
+    <div class="brand">
+      <div class="logo">PIT<span>WALL</span></div>
+      <div class="tag">1v1 pit-cycle engine</div>
+    </div>
+    <nav class="tabs" aria-label="Pages">
+      <a href="index.html">Dashboard</a>
+      <a href="report.html" class="on" aria-current="page">Report</a>
+    </nav>
+  </header>
+
+  <div class="reportwrap">
+    <nav class="glass toc" aria-label="Contents">
+      <div class="label">Contents</div>
+      <ol>
+        <li><a href="#question">The question</a></li>
+        <li><a href="#tools">What Pitwall uses</a></li>
+        <li><a href="#words">Ten words, made simple</a></li>
+        <li><a href="#idea">The big idea</a></li>
+        <li><a href="#pace">Step 1 · Who is faster?</a></li>
+        <li><a href="#tyres">Step 2 · New tyres</a></li>
+        <li><a href="#pitloss">Step 3 · The pit stop cost</a></li>
+        <li><a href="#undercut">Step 4 · The magic number</a></li>
+        <li><a href="#rival">Step 5 · Will the rival wait?</a></li>
+        <li><a href="#traffic">Step 6 · Traffic</a></li>
+        <li><a href="#passing">Step 7 · Passing</a></li>
+        <li><a href="#unsure">Step 8 · Nothing is certain</a></li>
+        <li><a href="#decide">Step 9 · Making the call</a></li>
+        <li><a href="#example">A real race, start to finish</a></li>
+        <li><a href="#tests">How we checked it</a></li>
+        <li><a href="#fair">Playing fair</a></li>
+        <li><a href="#limits">What it can't do</a></li>
+        <li><a href="#numbers">Every number in one table</a></li>
+        <li><a href="#build">How it's built</a></li>
+      </ol>
+    </nav>
+
+    <main class="report">
+      <section class="glass card hero">
+        <div class="label">The Pitwall manual</div>
+        <h1>How Pitwall decides when to pit</h1>
+        <p class="lead">Everything it uses, every step, and every formula, in plain words. No maths degree needed.
+          If you can add, multiply and read a percentage, you can follow all of it.</p>
+        <div class="herofacts">
+          <div><b data-v="races_total">89</b><span>real races inside</span></div>
+          <div><b data-v="train_races">41</b><span>races it learned from</span></div>
+          <div><b data-v="test_races">39</b><span>new races it was tested on</span></div>
+          <div><b>9</b><span>simple steps</span></div>
+        </div>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="question">
+        <h2>The question Pitwall answers</h2>
+        <p>In a Formula 1 race, every car has to stop at least once to change tyres. That stop is called a
+          <b>pit stop</b>. While a car is in the pits it loses about 20 seconds, so <em>when</em> you stop matters a lot.</p>
+        <p>Pitwall looks at just <b>two cars</b>: yours, and one rival you want to beat. Every lap it answers one question:</p>
+        <div class="bigq">"Should my car pit now, later, or wait for the rival to go first, so that I finish in front of them?"</div>
+        <p>It gives an answer like <b>BOX THIS LAP</b> (box means pit), <b>PLAN: BOX ON LAP 23</b> or <b>STAY OUT</b>, along with the
+          chance of finishing ahead for each choice.</p>
+        <div class="callout"><b>In one sentence:</b> Pitwall is a calculator that turns the live lap times of two cars into
+          "pit now or not", and shows its working.</div>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="tools">
+        <h2>What Pitwall uses</h2>
+        <h3>The data: real lap times, nothing secret</h3>
+        <p>Pitwall only uses information anyone can see on the TV timing screens. It comes from
+          <a href="https://openf1.org" target="_blank" rel="noopener">OpenF1</a>, a free public website that records Formula 1 timing.
+          For every car, on every lap, of <span data-v="races_total">89</span> races from 2023 to 2026, it has:</p>
+        <ul class="ticks">
+          <li><b>Lap time:</b> how long the lap took.</li>
+          <li><b>When the lap ended:</b> the exact moment the car crossed the finish line. Comparing two cars' moments gives the <b>gap</b> between them.</li>
+          <li><b>Tyres:</b> the type (soft, medium or hard) and how many laps old they are.</li>
+          <li><b>Pit stops:</b> which laps the car came into the pits and which laps it came out.</li>
+          <li><b>Safety car:</b> laps when the race was slowed down after a crash.</li>
+        </ul>
+        <p>It does <em>not</em> use any team secrets: no car sensors, no fuel readings, no radio. A real team would know more,
+          which would only make it better.</p>
+
+        <h3>The tools</h3>
+        <div class="toolgrid">
+          <div class="tool"><b>Python</b><span>A programming language. It reads the old races, measures all the numbers Pitwall needs, and tests how good it is.</span></div>
+          <div class="tool"><b>JavaScript</b><span>The language web browsers speak. An exact copy of Pitwall's brain runs in your browser, so this website needs no server.</span></div>
+          <div class="tool"><b>HTML &amp; CSS</b><span>What the pages are made of. The frosted-glass look is CSS.</span></div>
+          <div class="tool"><b>GitHub</b><span>Where the code lives. Every time the code changes, GitHub re-runs the tests, rebuilds this site and puts it online.</span></div>
+        </div>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="words">
+        <h2>Ten words, made simple</h2>
+        <p>These are the only racing words you need. Everything else is explained when it comes up.</p>
+        <dl class="glossary">
+          <dt>Pit stop / box</dt><dd>Driving into the pit lane to get new tyres. "Box" is the radio word for it.</dd>
+          <dt>Gap</dt><dd>How many seconds apart two cars are. In Pitwall, <b>+2.0s</b> means you are 2 seconds <b>behind</b> and <b>−2.0s</b> means 2 seconds <b>ahead</b>.</dd>
+          <dt>Pace</dt><dd>How fast a car is going right now, in seconds per lap. Lower is faster.</dd>
+          <dt>Tyre age</dt><dd>How many laps a set of tyres has done. Old tyres are slower.</dd>
+          <dt>Stint</dt><dd>The laps a car does on one set of tyres, from one pit stop to the next.</dd>
+          <dt>Pit loss</dt><dd>The time lost by going through the pit lane instead of staying on track. About 20 seconds.</dd>
+          <dt>Undercut</dt><dd>Pitting <b>before</b> your rival so your new tyres let you go faster than them, and you come out in front once they pit too.</dd>
+          <dt>Cover</dt><dd>When the rival pits the very next lap after you, to stop your undercut.</dd>
+          <dt>Pit cycle</dt><dd>The short window from the first car's stop to the second car's stop. Who leads after it matters most.</dd>
+          <dt>Safety car</dt><dd>After a crash, everyone drives slowly behind a safety car. Pitting then costs less, because everyone else is slow too.</dd>
+        </dl>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="idea">
+        <h2>The big idea</h2>
+        <p>Imagine two runners on a narrow track. Each must step off once to tie their shoes. If the track were wide, each
+          runner should just tie their shoes whenever suits them best, and the other runner wouldn't matter.</p>
+        <p>But the track is narrow, so <b>passing is hard</b>. Whoever is in front after both have tied their shoes will
+          probably stay in front. That is exactly F1.</p>
+        <div class="callout"><b>So Pitwall focuses on one thing:</b> who comes out in front once both cars have stopped
+          (the pit cycle), and how likely the car behind is to get past afterwards.</div>
+        <p>This is why Pitwall is simple. It doesn't simulate the whole race thousands of times. It does a handful of short
+          sums about the pit cycle, which you can check by hand. The nine steps below are those sums.</p>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="pace">
+        <div class="step">Step 1</div>
+        <h2>Who is faster right now?</h2>
+        <p>Pitwall needs to know how fast each car is. But some laps are misleading, so first it throws those away.</p>
+        <h3>Keep only "clean" laps</h3>
+        <p>A clean lap is a normal racing lap. Pitwall drops:</p>
+        <ul class="ticks">
+          <li>lap 1 (everyone is bunched up and careful)</li>
+          <li>laps going into or out of the pits</li>
+          <li>safety car laps</li>
+          <li>any lap more than <b>3 seconds</b> away from the car's usual lap time (a mistake, or stuck behind someone)</li>
+        </ul>
+        <h3>Make laps fair to compare</h3>
+        <p>A car starts the race full of fuel and gets lighter, and faster, every lap. To compare an early lap with a late
+          lap fairly, Pitwall adds back the speed the car gained from burning fuel:</p>
+        <div class="formula">
+          <div class="f">fair lap time = lap time − <span class="k">0.04</span> × laps left in the race</div>
+          <div class="why"><b>0.04 s</b> is how much faster a car gets per lap from burning fuel. This one number is assumed,
+            not measured, because lap times alone can't separate fuel from tyre wear.</div>
+        </div>
+        <h3>Compare the two cars on the same laps</h3>
+        <p>To see how much faster one car is than the other, Pitwall takes the last 5 laps that <b>both</b> cars drove cleanly, and
+          on each of those laps subtracts their times. Then it takes the <b>middle value</b> of those 5 differences.</p>
+        <div class="formula">
+          <div class="f">pace difference = middle value of ( your lap − their lap ), over the last 5 shared clean laps</div>
+          <div class="why"><b>Why the middle value instead of the average?</b> If one lap was weird, the average gets dragged
+            off, but the middle value barely moves. Line the 5 numbers up from smallest to biggest and pick the 3rd one.<br>
+            <b>Why the same laps?</b> Wind, track temperature and fuel are the same for both cars on the same lap, so
+            they cancel out.</div>
+        </div>
+        <p>A <b>positive</b> pace difference means you are <b>slower</b>, and a negative one means you are faster. If one car has older tyres,
+          Pitwall also corrects for that (see Step 2).</p>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="tyres">
+        <div class="step">Step 2</div>
+        <h2>What are new tyres worth?</h2>
+        <p>This is the most important number in Pitwall, and it was measured from <span data-v="stops_measured">hundreds of</span> real
+          pit stops: compare how fast a car went just <b>before</b> its stop with how fast it went just <b>after</b>.</p>
+        <div class="formula">
+          <div class="f">new-tyre gain per lap = <span class="k" data-v="fresh0">1.13</span> + <span class="k" data-v="fresh_age">0.013</span> × (age of the old tyres)</div>
+          <div class="why">That's seconds per lap. New tyres are about <b data-v="fresh0s">1.1</b> seconds a lap faster than
+            carrying on with the old ones. The older the old tyres, the bigger the gain. The first number changes a little by
+            track (for example <span data-v="fresh_track_ex"></span>).</div>
+        </div>
+        <p><b>Example:</b> your tyres are 20 laps old. New ones would gain
+          <span data-v="fresh0">1.13</span> + <span data-v="fresh_age">0.013</span> × 20 = <b data-v="fresh_ex20">1.39</b> seconds per lap.</p>
+        <h3>The boost fades a little</h3>
+        <p>The gain is biggest on the first couple of laps. After the second lap on new tyres, each lap gains
+          <b data-v="fade">0.13</b> seconds less.</p>
+        <div class="formula">
+          <div class="f">total gain over n laps = gain per lap × n − <span class="k" data-v="fade">0.13</span> × (n − 2) &nbsp;&nbsp;<small>(the second part only when n is more than 2)</small></div>
+        </div>
+        <h3>A surprise: tyres barely slow down during a stint</h3>
+        <p>Within one set of tyres, lap times only get about <b data-v="wear">0.044</b> seconds slower per lap. That's tiny! Drivers look after
+          their tyres instead of pushing flat out. So the real speed jump only shows up when they bolt on a new set.</p>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="pitloss">
+        <div class="step">Step 3</div>
+        <h2>The cost of a pit stop</h2>
+        <p>The pit lane has a speed limit, and the car has to stop while the tyres are changed. Pitwall measured how much time
+          that costs at each track:</p>
+        <div class="formula">
+          <div class="f">pit loss = (in-lap time + out-lap time) − 2 × (a normal lap time just before the stop)</div>
+          <div class="why">The <b>in-lap</b> is the lap you drive into the pits and the <b>out-lap</b> is the lap you drive out.
+            Both are slower than a normal lap, and the extra slowness is the pit loss.</div>
+        </div>
+        <p>On average it is <b data-v="pitloss">21.7</b> seconds, from <b data-v="pitloss_min">17.3 s at Spa</b> to
+          <b data-v="pitloss_max">28.8 s at Singapore</b> (a long, slow pit lane).</p>
+        <p><b>If both cars pit, they both pay it, so it cancels out.</b> That's why the undercut is about tyres, not about the stop itself.</p>
+        <p><b>Under a safety car</b> the whole field is driving slowly, so a stop only costs about <b>67%</b> as much
+          (<b>81%</b> under a "virtual" safety car, where drivers slow down without a real car on track). Both were measured on
+          2023–24 races. The timing data doesn't say which kind is out, so Pitwall uses the safety car figure (67%) for any stop
+          made while the race is slowed.</p>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="undercut">
+        <div class="step">Step 4</div>
+        <h2>The magic number: how long must the rival wait?</h2>
+        <p>Say you are behind your rival and you pit <b>first</b>. After your stop you have new, faster tyres. Your rival is still
+          on old tyres. Every lap they stay out, you gain about a second. When they finally pit, will you be in front?</p>
+        <p>Let <b>m</b> be the number of laps the rival waits after your stop. Pitwall works out the gap once both have stopped:</p>
+        <div class="formula big">
+          <div class="f">gap after both stop = <span class="k">gap now</span> + <span class="k">pace difference</span> × (m + 2) − <span class="k">new-tyre gain</span> × m</div>
+          <div class="why">
+            <b>gap now:</b> how far behind you are (positive = behind).<br>
+            <b>pace difference × (m + 2):</b> time you lose or gain from simply being slower or faster, over every lap until both have stopped.
+            Why "+ 2"? From now until the rival finishes their out-lap is your pit lap, your out-lap, and then m more laps.<br>
+            <b>new-tyre gain × m:</b> the time your new tyres win on those m laps after your out-lap.<br>
+            The pit loss doesn't appear because both cars pay it. If the answer is <b>below zero, you are in front</b>.
+          </div>
+        </div>
+        <svg class="diagram" viewBox="0 0 760 206" role="img" aria-label="Lap-by-lap picture of an undercut">
+          <text x="10" y="62" class="dl">You</text><text x="10" y="150" class="dl">Rival</text>
+          <g class="lanes"></g>
+        </svg>
+        <p>Pitwall tries m = 1, 2, 3, … and finds the <b>smallest m that puts you in front</b>. That's the magic number, called
+          <b>N*</b> ("N-star") on the dashboard:</p>
+        <div class="callout"><b>N* = 2</b> means: "If I pit now, I'll come out in front as long as my rival waits at least 2 laps before pitting."</div>
+        <p>A small N* is good news, because the undercut works even if the rival reacts fairly quickly. If N* never goes below zero,
+          the dashboard shows <b>∞</b>: the gap is too big for new tyres to ever make up.</p>
+        <h3>A real example</h3>
+        <p id="uc-ex-intro">Loading the real numbers…</p>
+        <table class="nice" id="uc-table"><thead><tr><th>Rival waits (m)</th><th>The sum</th><th>Gap after both stop</th><th>Who leads</th></tr></thead><tbody></tbody></table>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="rival">
+        <div class="step">Step 5</div>
+        <h2>Will the rival wait that long?</h2>
+        <p>Now Pitwall needs the chance that the rival stays out for at least N* laps. Two things decide when a car pits:
+          how old its tyres are, and whether it is reacting to you.</p>
+        <h3>The "how tired are their tyres" chance</h3>
+        <p>First Pitwall works out a <b>normal stint</b> for each track and tyre type: a length that 9 out of 10 stints in 2023–24 were
+          shorter than. Then it compares the rival's tyre age with that:</p>
+        <div class="formula">
+          <div class="f">tyre tiredness = tyre age ÷ normal stint length</div>
+          <div class="why">0.5 means halfway through a normal stint. 1.0 means a full normal stint. Above 1 means the tyres
+            are being stretched.</div>
+        </div>
+        <p>The chance of pitting on any one lap rises as the tyres tire. Measured from 2023–24:</p>
+        <table class="nice compact" id="stop-table"><thead><tr><th>Tyre tiredness</th><th>Chance of pitting this lap</th></tr></thead><tbody></tbody></table>
+        <p class="small">The curve behind this table: chance = S(<span data-v="sb0"></span> + <span data-v="sb1"></span> × tiredness
+          <span data-v="sb2"></span> × tiredness²), where S is the "squash" function explained in the box below.</p>
+        <div class="explainer"><b>The squash function S.</b> Pitwall often adds up a score and needs to turn it into a chance between 0% and 100%.
+          S does that: S(score) = 1 ÷ (1 + e<sup>−score</sup>), where e ≈ 2.718. A very negative score gives nearly 0%, a score of 0 gives exactly 50%, and a very positive
+          score gives nearly 100%. Think of it as squeezing any number into the 0–100% range.</div>
+        <h3>It learns from the race it's watching</h3>
+        <p>Teams in 2025–26 run much longer stints than in 2023–24. So during each race Pitwall keeps two checks:</p>
+        <ul class="ticks">
+          <li><b>Normal stint, updated live:</b> once 5 or more cars have used a tyre type, if most of them have already gone
+            longer than the old "normal", the normal stint is raised to match this race (to the length that 70% of those cars' longest stints were within).</li>
+          <li><b>Stop count check:</b> Pitwall counts how many stops the whole field has made and compares that with how many it expected.
+            If the field is stopping less than expected, every car's chance is lowered by the same amount:</li>
+        </ul>
+        <div class="formula">
+          <div class="f">adjustment = (stops seen + 3) ÷ (stops expected + 3)</div>
+          <div class="why">The "+3" stops it from over-reacting early in the race, when it has only seen a few stops. In practice,
+            if the field has made half as many stops as expected, each car's chance of pitting is roughly halved.</div>
+        </div>
+        <p>This live check made a big difference. Without it, Pitwall's guesses about rival stops were <em>worse</em> than just guessing
+          the same chance every lap on 2025–26 races. With it, they're better (see <a href="#tests">How we checked it</a>).</p>
+        <h3>The cover</h3>
+        <p>If you pit, the rival might pit the very next lap to protect their position. In real races this happened
+          <b data-v="cover_rate">11%</b> of the time when two cars were within 5 seconds. It's more likely when the cars are close,
+          when the rival is the one ahead (defending), and when the rival's tyres are old. For example, a defending rival 1 second ahead on
+          tyres a full normal stint old covers about <b data-v="cover_ex">45%</b> of the time.</p>
+        <h3>Putting it together</h3>
+        <p>To get the chance that the rival waits at least N* laps, Pitwall multiplies the chances of <b>not</b> pitting, lap by lap:</p>
+        <div class="formula">
+          <div class="f">chance they wait 2 laps = (1 − chance they pit on lap 1) × (1 − chance they pit on lap 2)</div>
+          <div class="why">Like flipping a coin twice and needing tails both times: you multiply. Lap 1 here includes the cover chance.</div>
+        </div>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="traffic">
+        <div class="step">Step 6</div>
+        <h2>Will you come out behind a slow car?</h2>
+        <p>Your fast new tyres are wasted if you come out of the pits stuck behind a slower car. To check, Pitwall moves every other
+          car forward at its current pace and works out where you will rejoin the track.</p>
+        <p>If a car will be <b>up to 1.5 seconds ahead of you</b> when you come out, and it is slower than you on new tyres, it holds
+          you up until you pass it.</p>
+        <div class="formula">
+          <div class="f">time lost = how much slower they are per lap × (1 + s + s² + s³ + …)</div>
+          <div class="why"><b>s</b> is the chance you're still stuck behind them on the next lap (1 minus the passing chance from Step 7).
+            The first lap you lose the full amount. The next lap you only lose it if you're still stuck, and so on, for up to 6 laps.
+            The dashboard shows this as "Box now, rejoin: behind SAI, −2.4s".</div>
+        </div>
+        <p>Pitwall checks this for your rival's stops too, because their traffic helps you.</p>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="passing">
+        <div class="step">Step 7</div>
+        <h2>After the stops: can the car behind get past?</h2>
+        <p>Once both cars have stopped, the car behind only has a chance to pass when it's within <b>1 second</b>. Pitwall measured,
+          from <span data-v="pass_laps">thousands of</span> real laps, how often a car within 1 second got past on the next lap. Two things matter most:</p>
+        <ul class="ticks">
+          <li><b>Fresher tyres.</b> With equal tyres a pass happens on <b data-v="pass0">7%</b> of laps. With tyres 10 laps fresher, <b data-v="pass10">35%</b>.</li>
+          <li><b>The track.</b> At Monaco it's <b data-v="pass_monaco">1%</b> (the streets are narrow). At <span data-v="pass_easy_name">Catalunya</span>, the easiest track, it's <b data-v="pass_easy">16%</b>.</li>
+        </ul>
+        <div class="bars" id="pass-bars" aria-label="Chance of passing per lap by tyre advantage"></div>
+        <div class="formula">
+          <div class="f">pass chance per lap = S( track number + <span class="k" data-v="passb">1.95</span> × laps fresher ÷ 10 )</div>
+          <div class="why">S is the squash function from Step 5. "Laps fresher" counts up to 15 laps at most.</div>
+        </div>
+        <h3>The "stubborn defender" rule</h3>
+        <p>Some cars are just hard to pass. If a car has been stuck behind for several laps, that tells you something. So every lap
+          it tries and fails, its chance shrinks:</p>
+        <div class="formula">
+          <div class="f">chance after k failed laps = chance × <span class="k" data-v="kappa">8.9</span> ÷ (<span class="k" data-v="kappa">8.9</span> + k)</div>
+          <div class="why">After 9 failed laps the chance is about <b>half</b> of what it was. <span data-v="kappa">8.9</span> was measured from real
+            races: it's how quickly the data says hope should fade.</div>
+        </div>
+        <h3>Catching up first</h3>
+        <p>If the car behind is further back than 1 second, it first has to close the gap:</p>
+        <div class="formula">
+          <div class="f">laps to catch up = (gap − 1 second) ÷ how much faster it is per lap</div>
+          <div class="why">If it's not faster at all, it never catches up. The laps left after catching up are the laps it gets to try a pass.</div>
+        </div>
+        <p>Then, like the coin flips in Step 5, the chance of passing at least once = 1 − (chance of failing every single try).</p>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="unsure">
+        <div class="step">Step 8</div>
+        <h2>Nothing is certain, so Pitwall plans for wobble</h2>
+        <p>Step 4 gives one number for the gap after the stops. But the real gap could come out a bit higher or lower: a slow
+          lap, a good lap, traffic. Pitwall says how big that wobble usually is:</p>
+        <div class="formula">
+          <div class="f">wobble = √( <span class="k" data-v="s0">1.2</span>² + (<span class="k" data-v="sp">0.76</span> × laps from the first stop to the end of the pit cycle)² )</div>
+          <div class="why">There's a base wobble of about <b data-v="s0">1.2</b> s, plus <b data-v="sp">0.76</b> s more for every lap
+            the pit cycle lasts. The longer the cycle, the more can change. (The square root mixes them like the long side of a right-angled triangle.)
+            Both numbers were measured on <span data-v="cycles_train">1,599</span> real pit cycles.</div>
+        </div>
+        <p>Before anyone has stopped there's no extra wobble, because Pitwall re-checks every lap and can change its mind.</p>
+        <h3>From gap to chance</h3>
+        <p>Real outcomes bunch up around the expected gap and get rarer further away, in the shape of a hill (a "bell curve").
+          The chance you're in front is the part of the hill below zero:</p>
+        <svg class="diagram bell" viewBox="0 0 560 170" role="img" aria-label="Bell curve: the shaded part is the chance of being ahead">
+          <path class="bellfill" d=""></path><path class="bellline" d=""></path>
+          <line class="zero" x1="0" x2="0" y1="20" y2="140"></line>
+          <text class="dl" x="0" y="160" text-anchor="middle">0 s</text>
+          <text class="dl small" x="70" y="34">you're ahead</text><text class="dl small" x="400" y="34">you're behind</text>
+        </svg>
+        <table class="nice compact"><thead><tr><th>Expected gap after both stop</th><th>Chance you're in front</th></tr></thead>
+          <tbody><tr><td>2 wobbles ahead</td><td>98%</td></tr><tr><td>1 wobble ahead</td><td>84%</td></tr><tr><td>exactly level</td><td>50%</td></tr>
+          <tr><td>1 wobble behind</td><td>16%</td></tr><tr><td>2 wobbles behind</td><td>2%</td></tr></tbody></table>
+        <h3>The "chaos" allowance</h3>
+        <p>About <b data-v="incident">8%</b> of real pit cycles are decided by things lap times can't see: a slow pit stop, damage,
+          a penalty. Pitwall treats those as a coin flip:</p>
+        <div class="formula">
+          <div class="f">final chance = <span data-v="keep">92%</span> × (chance from the bell curve) + <span data-v="incident">8%</span> × 50%</div>
+        </div>
+        <p>This is also why Pitwall never says 0% or 100%.</p>
+        <h3>Pace after the stops is uncertain too</h3>
+        <p>For the laps after the stops, Pitwall uses how the two cars compared over the whole race on equal tyres. That can be off
+          by about <b data-v="sbase">0.31</b> s a lap, so it tries 7 versions of the future (a bit faster, a bit slower, and so on) and averages them.
+          Without this, the answer would flip wildly depending on whether a chaser catches up one lap before the flag or one lap after it.</p>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="decide">
+        <div class="step">Step 9</div>
+        <h2>Making the call</h2>
+        <p>Every lap, Pitwall first checks which situation it's in:</p>
+        <table class="nice"><thead><tr><th>Situation</th><th>What it means</th><th>Choices</th></tr></thead><tbody>
+          <tr><td><b>Cycle</b></td><td>Both cars still need to pit</td><td>Box this lap, box in 1–4 laps, or stay out and react to the rival</td></tr>
+          <tr><td><b>They stopped</b></td><td>The rival has pitted, you haven't</td><td>Which lap to box</td></tr>
+          <tr><td><b>We stopped</b></td><td>You've pitted, the rival hasn't</td><td>Nothing to choose: it shows your chance</td></tr>
+          <tr><td><b>No cycle</b></td><td>Neither needs another stop</td><td>Nothing to choose: it's down to racing on track</td></tr>
+        </tbody></table>
+        <p>A car "needs a stop" if it hasn't used two different tyre types yet (a rule: every car must use at least two in a dry race), or if
+          its tyres can't last to the end (tyre age + laps left is more than a normal stint).</p>
+        <h3>Scoring each choice</h3>
+        <p>For each choice, Pitwall imagines <b>every lap the rival might pit on</b> over the next 20 laps. For each one it works out the
+          chance you finish ahead (Steps 4–8). Then it averages them, giving more weight to the rival's more likely laps (Step 5):</p>
+        <div class="formula">
+          <div class="f">chance for a choice = Σ ( chance rival pits on that lap × chance you finish ahead if they do )</div>
+          <div class="why">Σ just means "add up over all the laps". It's like working out your expected test score from how likely each grade is.</div>
+        </div>
+        <p>If the rival pits first, Pitwall doesn't stick to the plan. It picks your best reply (any lap in the next 15) and uses that instead.</p>
+        <h3>The tie-break rule</h3>
+        <p>Pitwall picks the choice with the highest chance, with one exception: <b>a pit stop must beat waiting by at least 2 percentage
+          points</b>. A stop can't be undone, but waiting keeps every door open. So when it's close, Pitwall says stay out.</p>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="example">
+        <h2>A real race, start to finish</h2>
+        <p class="small">This example is calculated live by the same engine as the dashboard. <a href="index.html#2025/Las Vegas/PIA/LEC/20">Open it in the dashboard →</a></p>
+        <div id="example-body"><p>Loading the race…</p></div>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="tests">
+        <h2>How we checked it</h2>
+        <p>Pitwall learned all its numbers from <b data-v="train_races">41</b> dry races in 2023–24. Then it was tested on
+          <b data-v="test_races">39</b> races from 2025–26 that it had <b>never seen</b>, like studying past papers and then sitting a new exam.</p>
+        <h3>How we score a guess</h3>
+        <p>We use a simple score called the <b>Brier score</b>. Take the chance Pitwall gave, subtract what really happened (1 if it happened, 0 if not),
+          and square it. Then average over every guess. <b>Lower is better.</b></p>
+        <div class="formula">
+          <div class="f">score for one guess = (chance given − what happened)²</div>
+          <div class="why">Say 80% and it happens: (0.8 − 1)² = 0.04, a small miss. Say 80% and it doesn't: (0.8 − 0)² = 0.64, a big miss.
+            Always saying 50% scores 0.25, so anything well below 0.25 is doing real work.</div>
+        </div>
+        <p>For each test, Pitwall is compared with a simple <b>"rule of thumb"</b> guesser. Beating the rule of thumb is the point.</p>
+        <table class="nice" id="score-table"><thead><tr><th>What was guessed</th><th>How many</th><th>Pitwall</th><th>Rule of thumb</th></tr></thead><tbody></tbody></table>
+        <h3>Does the undercut maths match real races?</h3>
+        <p>Here is how often the car that pitted first was in front after the pit cycle, sorted by how many laps the second car waited:</p>
+        <table class="nice compact" id="bym-table"><thead><tr><th>Laps the second car waited</th><th>Real races</th><th>Pitwall said</th></tr></thead><tbody></tbody></table>
+        <p>The pattern is exactly Step 4: the longer the rival waits, the better the undercut works.</p>
+        <h3>When Pitwall says X%, does it happen X% of the time?</h3>
+        <table class="nice compact" id="cal-table"><thead><tr><th>Pitwall said</th><th>It really happened</th><th>Times</th></tr></thead><tbody></tbody></table>
+        <h3>Where it falls short (honestly)</h3>
+        <ul class="ticks warn">
+          <li><b>The last 10 laps:</b> a simple rule using just the gap beats Pitwall (<span data-v="late_simple">0.082</span> vs <span data-v="late_pw">0.103</span>). Near the end, trust the gap.</li>
+          <li><b>Too confident at the top:</b> when it says 70–90%, it comes true about <span data-v="cal_7090">63%</span> of the time.</li>
+          <li><b>When the rival covers straight away</b>, it gives the undercut a bit too much hope (<span data-v="m1_pw">51%</span> vs <span data-v="m1_real">43%</span> real).</li>
+          <li><b>The calls themselves can't be scored.</b> We only see what the team actually did, not what would have happened otherwise.</li>
+        </ul>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="fair">
+        <h2>Playing fair: no peeking at the future</h2>
+        <p>On the dashboard, Pitwall replays real races where the result is already known. It would be easy to cheat by
+          accidentally using later laps. Two automatic tests stop that:</p>
+        <ul class="ticks">
+          <li><b>The scramble test.</b> Every lap after the current one is filled with random junk, and the test checks that Pitwall's call
+            doesn't change at all. If it changed, Pitwall would be peeking.</li>
+          <li><b>The twin test.</b> The browser copy of Pitwall (JavaScript) is checked against the original (Python) on real races.
+            On <b>373</b> laps from 8 races they made the <b>exact same call</b> every time, and their chances agreed to 7 decimal places.
+            The automatic version re-checks 3 of those races on every change.</li>
+        </ul>
+        <p>Both tests run automatically every time the code changes, before the website is updated.</p>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="limits">
+        <h2>What Pitwall can't do (yet)</h2>
+        <ul class="ticks warn">
+          <li><b>Dry races only.</b> Rain changes everything, and the data for it is thin.</li>
+          <li><b>One pit cycle at a time.</b> A two-stop race is treated as two separate cycles.</li>
+          <li><b>It doesn't predict crashes.</b> It only knows about a safety car once it's out.</li>
+          <li><b>It doesn't know which tyres a car will fit next</b>, so it uses the average new-tyre gain.</li>
+          <li><b>Only two cars.</b> It's 1-versus-1. Other cars matter only as traffic.</li>
+          <li><b>Public data only.</b> A real team's sensors would measure tyre wear and pace much better.</li>
+          <li><b>Replays, not live races.</b> Live timing during a race needs a paid OpenF1 account.</li>
+        </ul>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="numbers">
+        <h2>Every number in one table</h2>
+        <p>All of these were measured from 2023–24 races unless marked <b>assumed</b>. Where a number changes by track, the
+          average is shown.</p>
+        <table class="nice" id="param-table"><thead><tr><th>Number</th><th>Value</th><th>What it does</th><th>Step</th></tr></thead><tbody></tbody></table>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="build">
+        <h2>How it's built</h2>
+        <ol class="flow">
+          <li><b>Collect.</b> <code>openf1.py</code> downloads the timing for every race from OpenF1 into one file.</li>
+          <li><b>Learn.</b> <code>fit.py</code> reads the 2023–24 races and measures every number in the table above.</li>
+          <li><b>Test.</b> <code>evaluate.py</code> scores Pitwall on 2025–26 races it has never seen.</li>
+          <li><b>Decide.</b> <code>model.py</code> is the brain: Steps 1–9 on this page. <code>race.py</code> reads the race data, one lap at a time.</li>
+          <li><b>Copy for the web.</b> <code>engine.js</code> is the same brain in JavaScript, so it runs in your browser.</li>
+          <li><b>Build the site.</b> <code>export.py</code> packs the pages, the brain and every race into a small website.</li>
+          <li><b>Publish.</b> On every change, GitHub runs all the tests, rebuilds the site and puts it on
+            <a href="https://pitwall.abhiroopverma.com">pitwall.abhiroopverma.com</a>.</li>
+        </ol>
+        <p>The full code is on <a href="https://github.com/AbhiroopVerma/Pitwall" target="_blank" rel="noopener">GitHub</a>.</p>
+      </section>
+
+      <footer class="foot">Data: OpenF1 (CC BY-NC-SA 4.0, non-commercial). OpenF1 is unofficial. Neither it nor Pitwall is connected to Formula 1, the FIA or Formula One Management.</footer>
+    </main>
+  </div>
+  <div class="tooltip" id="tooltip" role="status"></div>
+  <script src="engine.js"></script>
+  <script src="report.js"></script>
+</body>
+</html>

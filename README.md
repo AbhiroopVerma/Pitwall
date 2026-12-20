@@ -24,8 +24,9 @@ came out ahead and won the pair by 3.0 s.*
 
 ## Dashboard
 
-**Live at [pitwall.abhiroopverma.com](https://pitwall.abhiroopverma.com).** To preview it on your
-own computer:
+**Live at [pitwall.abhiroopverma.com](https://pitwall.abhiroopverma.com).** The **Report** tab there is
+the full manual in plain words: what Pitwall uses, every step and formula, a real race worked
+through, and the test scores. To preview it on your own computer:
 
 ```bash
 python -m pitwall.dashboard        # builds the site, opens http://127.0.0.1:8050

@@ -81,7 +81,8 @@ def test_export_builds_a_static_site(tmp_path):
     import json
     from pitwall.export import build
     site = build(tmp_path / "site", verbose=False)
-    for name in ("index.html", "app.js", "engine.js", "style.css", "CNAME", ".nojekyll", "data/index.json"):
+    for name in ("index.html", "app.js", "engine.js", "style.css", "report.html", "report.js",
+                 "CNAME", ".nojekyll", "data/index.json", "data/eval.json"):
         assert (site / name).exists(), name
     index = json.loads((site / "data/index.json").read_text())
     assert len(index["races"]) >= 80 and len(index["gh"]) == 7
