@@ -1,6 +1,11 @@
 // PITWALL dashboard: plays a real race lap by lap and shows the engine's call each lap.
-// The engine answers from laps <= the lap shown; this page draws nothing past that lap.
+// The engine (engine.js, a port of model.py) runs here in the browser and answers from laps
+// <= the lap shown; this page draws nothing past that lap. No server is needed.
 "use strict";
+
+const ENG = window.Pitwall;
+let INDEX = null, PARAMS = null;
+const RACES = new Map();
 
 const $ = (id) => document.getElementById(id);
 const S = {
@@ -12,15 +17,25 @@ const sec = (x, d = 1) => (x == null ? "–" : `${x > 0 ? "+" : x < 0 ? "−" : 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const tyreLetter = (c) => (c && c !== "?" ? c[0] : "?");
 
-async function api(path) {
+async function getJSON(path) {
   const r = await fetch(path);
   if (!r.ok) throw new Error(`${path}: ${r.status}`);
   return r.json();
 }
 
+async function raceObj(year, circuit) {
+  const meta = INDEX.races.find((r) => r.year === +year && r.circuit === circuit);
+  if (!meta) throw new Error(`race not found: ${year} ${circuit}`);
+  if (!RACES.has(meta.file)) RACES.set(meta.file, getJSON(`data/races/${meta.file}`).then((d) => new ENG.Race(d)));
+  return RACES.get(meta.file);
+}
+const nextFrame = () => new Promise((r) => setTimeout(r, 0));
+
 // ---------------------------------------------------------------- pickers
 async function init() {
-  S.races = await api("/api/races");
+  INDEX = await getJSON("data/index.json");
+  PARAMS = new ENG.Params(INDEX.params, INDEX.gh);
+  S.races = INDEX.races;
   const years = [...new Set(S.races.map((r) => r.year))].sort((a, b) => b - a);
   $("year").innerHTML = years.map((y) => `<option>${y}</option>`).join("");
   const h = decodeURIComponent(location.hash.slice(1)).split("/");
@@ -40,11 +55,12 @@ function fillCircuits(pick) {
 }
 
 async function fillCars(us, them) {
-  const d = await api(`/api/cars?year=${$("year").value}&circuit=${encodeURIComponent($("circuit").value)}`);
-  const opts = d.cars.map((c) => `<option>${c}</option>`).join("");
+  const race = await raceObj($("year").value, $("circuit").value);
+  const cars = ENG.startOrder(race);
+  const opts = cars.map((c) => `<option>${c}</option>`).join("");
   $("us").innerHTML = opts; $("them").innerHTML = opts;
-  $("us").value = d.cars.includes(us) ? us : d.cars[0];
-  $("them").value = d.cars.includes(them) && them !== $("us").value ? them : d.cars.find((c) => c !== $("us").value);
+  $("us").value = cars.includes(us) ? us : cars[0];
+  $("them").value = cars.includes(them) && them !== $("us").value ? them : cars.find((c) => c !== $("us").value);
 }
 
 $("year").addEventListener("change", async () => { fillCircuits(); await fillCars(); });
@@ -58,9 +74,17 @@ async function loadRace(startLap) {
   if (us === them) { alert("Pick two different cars."); return; }
   $("loading").hidden = false;
   try {
-    S.summary = await api(`/api/race?year=${year}&circuit=${encodeURIComponent(circuit)}&us=${us}&them=${them}`);
+    const race = await raceObj(year, circuit);
+    S.eng = new ENG.Engine(race, us, them, PARAMS);
+    const rows = [];
+    for (let t = 2; t < race.laps_total; t++) {
+      rows.push(ENG.summaryRow(S.eng, t));
+      if (t % 8 === 0) { $("loadmsg").textContent = `Running the engine: lap ${t} of ${race.laps_total}`; await nextFrame(); }
+    }
+    const meta = INDEX.races.find((r) => r.year === +year && r.circuit === circuit);
+    S.summary = { year: +year, circuit, us, them, laps_total: race.laps_total, dry: meta.dry, rows,
+      result: ENG.result(race, us, them), fitted_on: PARAMS.fitted_on };
   } finally { $("loading").hidden = true; }
-  S.key = `year=${year}&circuit=${encodeURIComponent(circuit)}&us=${us}&them=${them}`;
   S.details = new Map();
   const rows = S.summary.rows;
   S.first = rows[0].lap; S.last = rows[rows.length - 1].lap;
@@ -68,7 +92,7 @@ async function loadRace(startLap) {
   $("laptotal").textContent = `/ ${S.summary.laps_total}`;
   $("foot").textContent = `${year} ${circuit} · ${us} (us) vs ${them} · parameters fitted on ${S.summary.fitted_on}` +
     (S.summary.dry ? "" : " · wet running in this race: the models cover dry running only") +
-    ` · each call uses only laps up to the one shown`;
+    ` · each call uses only laps up to the one shown · the engine runs in your browser`;
   setLap(Math.min(Math.max(startLap || S.first, S.first), S.last));
 }
 
@@ -128,7 +152,7 @@ function setLap(lap) {
 }
 
 function getDetail(lap) {
-  if (!S.details.has(lap)) S.details.set(lap, api(`/api/lap?${S.key}&lap=${lap}`));
+  if (!S.details.has(lap)) S.details.set(lap, Promise.resolve(ENG.lapDetail(S.eng, lap)));
   return S.details.get(lap);
 }
 
@@ -461,4 +485,4 @@ function showTip(html, e) {
 
 let rs = null;
 addEventListener("resize", () => { clearTimeout(rs); rs = setTimeout(() => S.summary && setLap(S.lap), 150); });
-init().catch((e) => { $("callword").textContent = "Could not reach the engine"; $("callwhy").textContent = String(e); });
+init().catch((e) => { $("loading").hidden = true; $("callword").textContent = "Could not load the race data"; $("callwhy").textContent = String(e); });

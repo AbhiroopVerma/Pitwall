@@ -73,6 +73,8 @@ button.icon { width: 40px; height: 40px; padding: 0; display: grid; place-items:
 .logo { font-weight: 800; font-size: 24px; letter-spacing: .08em; }
 .logo span { background: linear-gradient(90deg, #7cc4ff, #ff6fa5); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .tag { color: var(--ink-2); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
+.tag a { color: #9fd3ff; text-decoration: none; border-bottom: 1px solid rgba(159, 211, 255, .35); }
+.tag a:hover { color: #fff; }
 .pickers { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
 .pickers label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .06em; }
 .pickers label.wide select { min-width: 190px; }
