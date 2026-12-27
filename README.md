@@ -62,8 +62,10 @@ pip install -e ".[dev]"
 python -m pitwall.run --list                          # 89 bundled races, 2023-26
 python -m pitwall.run 2025 las PIA LEC                # replay every lap, real stops alongside
 python -m pitwall.run 2025 las PIA LEC --lap 20       # full breakdown of one call
-python -m pitwall.fit                                 # refit every parameter on 2023-24 (~2 min)
-python -m pitwall.evaluate                            # score on 2025-26 (~6 min)
+python -m pitwall.run 2025 monza LEC                  # no rival given: play the whole field
+python -m pitwall.run 2025 monza LEC --max-jumped 4   # never box if more than 4 cars jump us
+python -m pitwall.fit                                 # refit every parameter on 2023-24 (~4 min)
+python -m pitwall.evaluate                            # score on 2025-26 (~15 min; --field for traffic only)
 pytest test_pitwall.py                                # parity tests need Node.js; skipped without it
 ```
 
@@ -122,6 +124,38 @@ is redone every lap, so that time adds no uncertainty. 8% of real cycles are dec
 something lap times cannot see (a slow stop, damage, a penalty), and those count as a coin
 flip.
 
+## Traffic and the whole field
+
+`pitwall/traffic.py` answers the same question against everybody at once. It keeps the pit-cycle
+maths above for every pair of cars. The 1v1 engine and the dashboard do not use it.
+
+**The queue.** Project every car to the moment we rejoin. We clear the cars within 8 s ahead one
+at a time: run free until we reach one, lose the pace difference each lap until we pass it (the
+pass hazard above) or it boxes, then go on to the next. The result is averaged over the error in
+where we rejoin (2.0 s) and scaled by a fitted price, because only 0.27 s is really lost per
+second this predicts.
+
+**What we maximise.** Expected places: the sum of P(ahead at the flag) over every car within 15 s
+once all owed stops are paid.
+
+**The rivals.** Each car picks its stop lap `q` with
+
+```
+P(q)  ~  hazard(q) · exp( β · γ^(laps ahead) · (its expected places if it boxes at q − its average) )
+```
+
+`hazard` is the 1v1 rival model. `β` is how hard cars optimise: 0 is the hazard alone, and a very
+large β is a perfectly rational player. `γ` discounts laps further ahead. Every car's choice
+depends on the others', so the choices are iterated until they stop changing. That fixed point is
+a quantal response equilibrium, a Nash equilibrium between players who make mistakes.
+
+**The call.** Our best stop lap against that, where rivals can react once they have seen us box.
+It also gives the **break-even train**: the longest line of cars we could rejoin behind with
+boxing now still the better call. `--max-jumped N` adds a fixed limit on top.
+
+**An extra stop costs time.** Boxing early leaves more laps than one set lasts, so each stop lap
+pays a pit loss times the fitted chance of needing another stop.
+
 ## Results on unseen seasons
 
 Every parameter is fitted on 41 dry races from 2023-24 (`python -m pitwall.fit`) and scored on
@@ -150,7 +184,31 @@ much longer than 2023-24. Cover next lap: 0.0950 vs 0.1020.
 **4. Live calls.** 2,792 decisions over 112 pairs, scoring P(ahead at the flag) for the option
 the team really took: Brier 0.169 vs 0.187 for a fitted gap/√(laps left) baseline.
 
-**Where it falls short:**
+**5. Traffic and the field** (`python -m pitwall.evaluate --field`)
+
+| Question | Field model | Compared with |
+|---|---:|---:|
+| Cars that jump us at a stop (632 stops), mean error | **0.74 cars** | 2.36, always guessing the average |
+| Seconds lost in the 6 laps after a stop, rms error | **4.29** | 4.43 worst single car, 4.45 no traffic |
+| P(ahead at flag) at real stops (2,159 stop-rival pairs), Brier | **0.185** | 0.200 1v1 engine |
+| The same, with traffic free | 0.181 | |
+| P(ahead at flag) on the 2,792 decisions of part 4, Brier | **0.148** | 0.169 1v1 engine |
+
+| Cars within 8 s ahead when we rejoin | 0 | 1 | 2 | 3 | 4-6 |
+|---|---:|---:|---:|---:|---:|
+| Seconds really lost against a clear road, 2023-26 | 0 | 0.2 | 0.5 | 0.6 | 1.4 |
+
+What these do and do not show:
+- **Traffic is real but small.** Pricing it predicts lost seconds better, but does not improve the
+  forecast of who finishes ahead: it is slightly worse than leaving traffic out.
+- **Real rivals barely play the game.** The fitted β is 0.1, and on 2025-26 it is no better than 0
+  (log loss 0.1237 vs 0.1234). Rational rivals fit far worse (0.264 at β = 3). Teams stop by tyre age.
+- **Most of the 0.169 to 0.148 is one assumption.** The 1v1 engine's "stay out" number assumes we
+  then stop at our best lap. The field forecast assumes we stop like a normal car. Given the
+  engine's assumption, the field model scores 0.168. The comparison at real stops does not have
+  this problem.
+
+**Where the 1v1 engine falls short:**
 - **It loses to the baseline in the last 10 laps** (0.103 vs 0.082). Near the flag, trust the gap.
 - **It is overconfident at the top:** calls of 90% or more came true 86% of the time, and 70-90% came true 63% of the time.
 - **It overrates the undercut when the rival covers next lap** (51% vs 43% real).
@@ -161,7 +219,10 @@ the team really took: Brier 0.169 vs 0.187 for a fitted gap/√(laps left) basel
 
 - **Assumed, not measured:** fuel effect 0.04 s/lap; safety car and VSC stop cost at 67% and 81% of green, carried over from the earlier version's 2023-24 measurement; 1 s counts as racing distance and 1.5 s as traffic.
 - **One cycle at a time.** A two-stop race is two cycles, decided in turn. The next compound
-  is unknown, so new-set gain is an average.
+  is unknown, so new-set gain is an average. The field model only adds the expected cost of a
+  further stop, at a full pit loss (assumed).
+- **The field model plans one lap for our stop.** It cannot value waiting to see what rivals do,
+  beyond redoing the call every lap.
 - **Dry races only.**
 - **No future safety cars.** A safety car that is out now makes a stop cheaper; that is all.
 - **Public data only.** A team would replace the pace and tyre estimates with telemetry, and
@@ -173,9 +234,10 @@ the team really took: Brier 0.169 vs 0.187 for a fitted gap/√(laps left) basel
 |---|---:|---|
 | `pitwall/race.py` | ~150 | Bundled races as lap-by-car tables, read only up to the lap of a call |
 | `pitwall/model.py` | ~650 | Parameters, pit-cycle maths, pass hazard, rival response, traffic, the engine |
-| `pitwall/fit.py` | ~380 | Learns every parameter from 2023-24 |
-| `pitwall/evaluate.py` | ~210 | Scores each part on 2025-26 against baselines |
-| `pitwall/run.py` | ~140 | Replays a race in the terminal |
+| `pitwall/traffic.py` | ~610 | The whole field: rejoin queue, rival game, break-even train |
+| `pitwall/fit.py` | ~500 | Learns every parameter from 2023-24 |
+| `pitwall/evaluate.py` | ~360 | Scores each part on 2025-26 against baselines |
+| `pitwall/run.py` | ~190 | Replays a race in the terminal |
 | `pitwall/web/` | ~1.3k | The dashboard: page, styles, and `engine.js` (the engine, ported to JavaScript) |
 | `pitwall/export.py` | ~110 | Builds the dashboard as a static site for GitHub Pages |
 | `pitwall/dashboard.py` | ~60 | Builds and previews the site locally |

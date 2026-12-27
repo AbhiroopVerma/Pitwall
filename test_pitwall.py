@@ -7,6 +7,8 @@ import pytest
 
 from pitwall.model import Engine, Params, cycle_gap, undercut_laps, p_ahead_at_flag
 from pitwall.race import load_race, find_race
+from pitwall.model import base_pace_gap, pace_gap
+from pitwall.traffic import FieldEngine, Game, p_ahead_grid, queue_seconds, tilt
 
 P = Params.load()
 RACE = (2025, "Monza")
@@ -133,3 +135,92 @@ def test_browser_engine_matches_python(tmp_path, year, name, us, them):
         assert [o.label for o in d.options] == [o[0] for o in opts]
         for o, (_, pf, pc) in zip(d.options, opts):
             assert o.p_flag == pytest.approx(pf, abs=1e-6) and o.p_cycle == pytest.approx(pc, abs=1e-6)
+
+
+# -- traffic.py ----------------------------------------------------------------------------
+
+def _queue(gaps, slower=1.0, fresher=10, laps=6):
+    row = np.ones((1, len(gaps)))
+    return queue_seconds(np.array([gaps], float), row * slower, row * fresher,
+                         np.zeros((1, len(gaps), laps)), P.pass_a_default, P.pass_b)[0]
+
+
+def test_queue_costs_more_with_more_cars_and_nothing_when_clear():
+    costs = [_queue(np.arange(1, n + 1)) for n in (1, 2, 3, 5)]
+    assert 0 < costs[0] < costs[1] <= costs[2] <= costs[3]
+    assert _queue([np.inf]) == 0
+    assert _queue([1.0], slower=-0.5) == 0          # a faster car ahead never holds us up
+
+
+def test_queue_empties_when_the_cars_ahead_box():
+    row = np.ones((1, 2))
+    gone = queue_seconds(row, row, row * 10, np.ones((1, 2, 6)), P.pass_a_default, P.pass_b)[0]
+    assert gone == 0
+
+
+def test_grid_matches_the_1v1_engine():
+    rng = np.random.default_rng(0)
+    for _ in range(200):
+        x = (rng.normal(0, 6), rng.uniform(0.3, 8), int(rng.integers(0, 50)), rng.normal(0, 0.5),
+             int(rng.integers(-20, 20)))
+        k = int(rng.integers(0, 8))
+        assert p_ahead_grid(*x, "Monza", P, k).item() == pytest.approx(
+            p_ahead_at_flag(*x, "Monza", P, k)[0], abs=1e-9)
+
+
+@pytest.fixture(scope="module")
+def game():
+    return Game(load_race(*RACE), 25, dataclasses.replace(P, nash_beta=2.0, nash_gamma=0.9))
+
+
+def test_game_pace_gaps_match_the_1v1_engine(game):
+    r, cars = game.race, list(game.players)[:6]
+    for a in cars:
+        for b in cars:
+            if a != b:
+                pi, base = game._pace_gaps(a, b)
+                s = game.players
+                assert pi == pytest.approx(pace_gap(r, a, b, 25, P, s[a].state, s[b].state))
+                want = base_pace_gap(r, a, b, 25, P)
+                assert (base is None) == (want is None) and (base is None or base == pytest.approx(want))
+
+
+def test_pair_payoffs_add_to_one(game):
+    a, b = "NOR", "PIA"
+    fresh = Game(game.race, 25, game.p)
+    assert game.grid(a, b) == pytest.approx(1 - fresh.grid(b, a).T, abs=1e-6)
+
+
+def test_equilibrium_is_a_fixed_point_and_beta_zero_is_the_hazard(game):
+    play = game.equilibrium()
+    assert game.residual < 1e-6
+    for c, pl in game.players.items():
+        assert play[c].sum() == pytest.approx(1) and (play[c] >= 0).all()
+        if pl.stops[0] and game.racing(c):
+            again = tilt(pl.prior, game.places(c, play), pl.stops, 2.0, 0.9)
+            assert again == pytest.approx(play[c], abs=1e-5)
+    assert all(np.array_equal(q, game.players[c].prior) for c, q in game.equilibrium(beta=0).items())
+
+
+def test_harder_optimising_rivals_gain_places(game):
+    """Raising beta must move each car's own plan towards laps worth more places to it."""
+    prior = game.equilibrium(beta=0)
+    for c, pl in game.players.items():
+        if pl.stops[0] and game.racing(c):
+            worth = game.places(c, prior)
+            assert tilt(pl.prior, worth, pl.stops, 2.0, 1.0) @ worth >= pl.prior @ worth - 1e-9
+
+
+@pytest.mark.parametrize("t", [12, 25])
+def test_field_call_ignores_the_future(t):
+    race = load_race(*RACE)
+    a = FieldEngine(race, "LEC", P, beta=1.0).decide(t)
+    b = FieldEngine(_with_future_changed(race, t + 1), "LEC", P, beta=1.0).decide(t)
+    assert a.call == b.call and a.finish == pytest.approx(b.finish)
+
+
+def test_max_jumped_blocks_a_stop():
+    race = load_race(*RACE)
+    free, capped = FieldEngine(race, "LEC", P).decide(32), FieldEngine(race, "LEC", P, max_jumped=0).decide(32)
+    assert free.call == "BOX THIS LAP" and free.rejoin.jumped_by > 0
+    assert capped.call == "STAY OUT"

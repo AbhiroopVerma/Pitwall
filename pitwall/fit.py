@@ -11,12 +11,17 @@ What is measured, per circuit where there is enough data (shrunk towards the ove
 - pass hazard: P(pass this lap | within 1 s), logit = a_circuit + b * tyre advantage / 10
 - rival stop hazard: logit on x = tyre age / normal stint
 - cover: P(a car boxes the lap after a car within 5 s of it boxed)
+- traffic: rejoin error, seconds really lost per predicted second in the queue, and the chance
+  of a further stop (traffic.py)
+- rival rationality beta and discount gamma, by the likelihood of real stops (traffic.py)
 - new-set fade, and the cycle-gap spread (sigma0, pace error, incident share) by maximum
   likelihood on real pit cycles
 """
 from __future__ import annotations
 
 import math
+from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 
 import numpy as np
 import pandas as pd
@@ -24,6 +29,7 @@ import pandas as pd
 from .model import (FOLLOW_S, Params, base_pace_gap, car_state, cycle_gap, field_at, live_norm,
                     pace_gap, traffic_cost)
 from .race import DRY, Race, is_dry, list_races, load_race
+from .traffic import QUEUE_LAPS, Game
 
 TRAIN = (2023, 2024)
 TEST = (2025, 2026)
@@ -255,6 +261,120 @@ def base_pace_rows(r: Race, p: Params, ahead: int = 15) -> list[float]:
 
 
 # ---------------------------------------------------------------------------------------
+# Traffic and the pit game (traffic.py)
+
+BETAS = (0.0, 0.1, 0.25, 0.5, 1.0, 2.0, 3.0, 5.0)
+GAMMAS = (0.7, 0.8, 0.9, 1.0)
+
+
+def over_races(fn, keys: list) -> list:
+    """fn(race key) -> list of rows, over many races at once, one process each."""
+    with ProcessPoolExecutor() as ex:
+        return [x for rows in ex.map(fn, keys) for x in rows]
+
+
+def dry_keys(years) -> list[tuple[int, str]]:
+    return [(y, c) for y, c in list_races() if y in years and is_dry(y, c)]
+
+
+def rejoin_rows(p: Params, key: tuple[int, str]) -> list[dict]:
+    """Every green stop with clear running after it: where the car was predicted to rejoin, and
+    the seconds it then really lost against its expected new-set pace."""
+    r, out = load_race(*key), []
+    for x in r.cars:
+        stops = r.stop_laps(x, r.laps_total)
+        for s in stops:
+            t, end = s - 1, s + 1 + QUEUE_LAPS
+            if t < 6 or end > r.laps_total or not all(r.has(x, l) for l in range(t, end + 1)):
+                continue
+            if any(r.neutral.get(l, True) for l in range(t, end + 1)) or any(s < q <= end for q in stops):
+                continue
+            after = r.y.loc[s + 2:end, x]
+            g = Game(r, t, p)
+            pl = g.players.get(x)
+            if pl is None or not pl.stops.any() or x not in g.field or after.isna().any():
+                continue
+            new = pl.state.pace - p.fresh(r.circuit, pl.state.age)
+            own = r.line.at[t, x] + 2 * g.field[x][3] + g.loss
+            errors = []
+            for c, (last, line, _, lap_s, _) in g.field.items():
+                if c == x or not r.has(c, s + 1) or r.pit_in.loc[t:s + 1, c].any():
+                    continue
+                gap = own - (line + (s + 1 - last) * lap_s)
+                if abs(gap) < 8:
+                    errors.append(gap - (r.line.at[s + 1, x] - r.line.at[s + 1, c]))
+            behind = [c for c in r.running(t) if r.line.at[t, c] > r.line.at[t, x] and r.has(c, s + 1)]
+            j = g.rejoin(x)
+            old = traffic_cost(r, x, t, s, g.loss, new, QUEUE_LAPS, p, (), g.field)[0]
+            out.append(dict(year=r.year, circuit=r.circuit, car=x, lap=s, errors=errors,
+                            lost=float(after.sum() - QUEUE_LAPS * new), predicted=j.cost, single=old,
+                            queue=len(j.queue), jumped=j.jumped_by,
+                            really_jumped=sum(r.line.at[s + 1, c] < r.line.at[s + 1, x] for c in behind)))
+    return out
+
+
+def again_rows(p: Params, key: tuple[int, str]) -> list[tuple[float, int]]:
+    """(laps left / longest normal stint, stopped again) for every green stop by a finisher."""
+    r, out = load_race(*key), []
+    for c in r.cars:
+        if r.last_lap(c, r.laps_total) < r.laps_total:
+            continue
+        stops = r.stop_laps(c, r.laps_total)
+        for s in stops:
+            if 6 <= s < r.laps_total - 1 and not r.neutral.get(s, False):
+                longest = max(live_norm(r, p, k, s - 1) for k in DRY)
+                out.append(((r.laps_total - s) / longest, int(stops[-1] > s)))
+    return out
+
+
+def play_rows(p: Params, settings: list, every: int, key: tuple[int, str]) -> list[list]:
+    """[year, boxed next lap, P(boxes next lap) for each (beta, gamma)] for every car with a stop
+    to make."""
+    r, out = load_race(*key), []
+    for t in range(6, r.laps_total - 2, every):
+        if t + 1 not in r.line.index or r.neutral.get(t, True) or r.neutral.get(t + 1, True):
+            continue
+        g = Game(r, t, p)
+        if not g.players:
+            continue
+        plays = [g.equilibrium(b, gm) for b, gm in settings]
+        for c, pl in g.players.items():
+            if pl.stops[0] and pl.state.compound in DRY and r.has(c, t + 1):
+                out.append([r.year, int(r.pit_in.at[t + 1, c])] + [float(q[c][0]) for q in plays])
+    return out
+
+
+def fit_traffic(p: Params, years=TRAIN, say=print) -> Params:
+    """Add the traffic and pit-game parameters to a fitted 1v1 model."""
+    keys = dry_keys(years)
+    again = np.array(over_races(partial(again_rows, p), keys))
+    p.again_beta = logistic(np.column_stack([np.ones(len(again)), again[:, 0]]), again[:, 1]).tolist()
+
+    err = np.concatenate([x["errors"] for x in over_races(partial(rejoin_rows, p), keys) if x["errors"]])
+    p.rejoin_sd = float(1.4826 * np.median(np.abs(err - np.median(err))))
+    p.traffic_price = 1.0
+    d = pd.DataFrame(over_races(partial(rejoin_rows, p), keys))
+    d = d[d.lost.abs() < 3 * QUEUE_LAPS]        # beyond 3 s a lap it was not traffic
+    p.traffic_price = float(max(0.0, np.polyfit(d.predicted, d.lost, 1)[0]))
+
+    settings = [(0.0, 1.0)] + [(b, g) for b in BETAS[1:] for g in GAMMAS]
+    rows = np.array(over_races(partial(play_rows, p, settings, 4), keys))
+    y, q = rows[:, 1:2], np.clip(rows[:, 2:], 1e-6, 1 - 1e-6)
+    ll = np.mean(y * np.log(q) + (1 - y) * np.log(1 - q), 0)
+    p.nash_beta, p.nash_gamma = settings[int(np.argmax(ll))]
+
+    say(f"  rejoin error     {p.rejoin_sd:.2f}s ({len(err)} gaps)")
+    say(f"  traffic price    {p.traffic_price:.2f}s really lost per predicted second ({len(d)} stops)")
+    say(f"  another stop     {np.round(p.again_beta, 2).tolist()} on laps left / longest stint")
+    say(f"  rival game       beta {p.nash_beta:g}, gamma {p.nash_gamma:g} ({len(rows)} car-laps); "
+        "log-likelihood per car-lap by beta:")
+    for b in BETAS:
+        best = max(l for l, (bb, _) in zip(ll, settings) if bb == b)
+        say(f"    beta {b:<5g} {best:.5f}")
+    return p
+
+
+# ---------------------------------------------------------------------------------------
 
 def fit(years=TRAIN, verbose: bool = True) -> Params:
     races = dry_races(years)
@@ -366,7 +486,7 @@ def fit(years=TRAIN, verbose: bool = True) -> Params:
     say(f"  new-set fade     {p.fresh_fade:.3f}s/lap after the second lap")
     say(f"  cycle gap        median miss {np.median(res):+.2f}s, sigma0 {p.sigma0:.2f}s, "
         f"pace error {p.sigma_pace:.2f}s/lap, incidents {p.incident:.1%} ({len(cyc)} real cycles)")
-    return p
+    return fit_traffic(p, years, say)
 
 
 def main() -> None:
