@@ -21,8 +21,10 @@
   }
   function percentile(arr, q) { // numpy default (linear)
     const v = [...arr].sort((a, b) => a - b);
-    const pos = (v.length - 1) * q / 100, lo = Math.floor(pos), hi = Math.ceil(pos);
-    return v[lo] + (v[hi] - v[lo]) * (pos - lo);
+    const pos = (v.length - 1) * (q / 100), lo = Math.floor(pos), hi = Math.ceil(pos);
+    // numpy interpolates from the nearer end; callers truncate, so 33.999... vs 34 matters
+    const f = pos - lo, d = v[hi] - v[lo];
+    return f >= 0.5 ? v[hi] - d * (1 - f) : v[lo] + d * f;
   }
   function roundHalfEven(x) {
     const r = Math.round(x);
@@ -562,7 +564,10 @@
   }
 
   const api = { DRY, Race, Params, Engine, explain, summaryRow, result, lapDetail, fieldTable, startOrder,
-    liveNorm, cycleGap, undercutLaps, pAheadAtFlag, erf };
+    liveNorm, cycleGap, undercutLaps, pAheadAtFlag, erf,
+    // shared with traffic.js
+    median, phi, sigmoid, gain, paceGap, basePaceGap, followingLaps, carState, fieldOffset, fieldAt,
+    FOLLOW_S, LAP_NOISE_S, STOP_MARGIN };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Pitwall = api;
 })(typeof window !== "undefined" ? window : globalThis);

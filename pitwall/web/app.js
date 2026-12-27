@@ -1,9 +1,10 @@
 // PITWALL dashboard: plays a real race lap by lap and shows the engine's call each lap.
 // The engine (engine.js, a port of model.py) runs here in the browser and answers from laps
 // <= the lap shown; this page draws nothing past that lap. No server is needed.
+// The whole-field engine (traffic.js) is slower, so it runs in field-worker.js and fills in.
 "use strict";
 
-const ENG = window.Pitwall;
+const ENG = window.Pitwall, FIELD = window.PitwallField;
 let INDEX = null, PARAMS = null;
 const RACES = new Map();
 
@@ -11,6 +12,7 @@ const $ = (id) => document.getElementById(id);
 const S = {
   races: [], summary: null, lap: null, first: 2, last: 2,
   playing: false, timer: null, details: new Map(), key: "",
+  worker: null, field: new Map(), fieldError: "",
 };
 const pct = (x) => (x == null ? "–" : `${Math.round(x * 100)}%`);
 const sec = (x, d = 1) => (x == null ? "–" : `${x > 0 ? "+" : x < 0 ? "−" : "±"}${Math.abs(x).toFixed(d)}s`);
@@ -86,6 +88,7 @@ async function loadRace(startLap) {
       result: ENG.result(race, us, them), fitted_on: PARAMS.fitted_on };
   } finally { $("loading").hidden = true; }
   S.details = new Map();
+  $("calllabel").textContent = them;
   const rows = S.summary.rows;
   S.first = rows[0].lap; S.last = rows[rows.length - 1].lap;
   $("slider").min = S.first; $("slider").max = S.last;
@@ -93,7 +96,9 @@ async function loadRace(startLap) {
   $("foot").textContent = `${year} ${circuit} · ${us} (us) vs ${them} · parameters fitted on ${S.summary.fitted_on}` +
     (S.summary.dry ? "" : " · wet running in this race: the models cover dry running only") +
     ` · each call uses only laps up to the one shown · the engine runs in your browser`;
-  setLap(Math.min(Math.max(startLap || S.first, S.first), S.last));
+  const lap = Math.min(Math.max(startLap || S.first, S.first), S.last);
+  startField(year, circuit, us, lap);
+  setLap(lap);
 }
 
 // ---------------------------------------------------------------- playback
@@ -147,6 +152,8 @@ function setLap(lap) {
   $("slider").value = lap; $("lapnow").textContent = lap;
   history.replaceState(null, "", `#${S.summary.year}/${S.summary.circuit}/${S.summary.us}/${S.summary.them}/${lap}`);
   drawHistory();
+  if (S.worker) S.worker.postMessage({ lap });
+  renderFieldGame();
   getDetail(lap).then((d) => { if (S.lap === lap) renderDetail(d); });
   if (lap + 1 <= S.last) getDetail(lap + 1);
 }
@@ -298,6 +305,108 @@ function renderField(rows, trafficCar) {
   }).join("");
 }
 
+// ---------------------------------------------------------------- the whole field
+function startField(year, circuit, us, lap) {
+  if (S.worker) S.worker.terminate();
+  S.field = new Map(); S.fieldError = "";
+  const meta = INDEX.races.find((r) => r.year === +year && r.circuit === circuit);
+  S.worker = new Worker("field-worker.js");
+  S.worker.onmessage = (e) => {
+    if (e.data.error) { S.fieldError = e.data.error; renderFieldGame(); return; }
+    S.field.set(e.data.lap, e.data.d);
+    if (e.data.lap === S.lap) renderFieldGame();
+    else if (e.data.lap < S.lap) drawFinish();
+  };
+  S.worker.onerror = (e) => { S.fieldError = e.message || "the worker did not start"; renderFieldGame(); };
+  S.worker.postMessage({ file: `data/races/${meta.file}`, params: INDEX.params, gh: INDEX.gh, us, lap });
+}
+$("limit").addEventListener("change", () => S.summary && renderFieldGame());
+
+function setFieldCall(kind, word, why) {
+  const c = $("fcallcard");
+  c.classList.remove("box", "stay", "wait"); c.classList.add(kind);
+  $("fcallword").textContent = word; $("fcallwhy").textContent = why;
+}
+
+function renderFieldGame() {
+  const { us, them } = S.summary, d = S.field.get(S.lap), row = S.summary.rows.find((r) => r.lap === S.lap);
+  drawFinish();
+  if (!d) {
+    ["fbox", "fwait", "rjump", "rcost", "rtrain", "fpos"].forEach((id) => ($(id).textContent = "–"));
+    $("fnash").textContent = "\u00a0"; $("roadplot").innerHTML = "";
+    $("frivals").querySelector("tbody").innerHTML = "";
+    if (S.fieldError) setFieldCall("wait", "Not available", S.fieldError);
+    else if (S.field.has(S.lap)) setFieldCall("wait", "No call", S.lap >= S.last ? "The race is over." : "Not enough clean laps to measure pace yet.");
+    else setFieldCall("wait", "Working it out…", "Playing out every car's stop. This takes a few seconds after loading a race.");
+    return;
+  }
+  const limit = $("limit").value === "" ? null : +$("limit").value;
+  const [word, why] = FIELD.capped(d, limit), r = d.rejoin, canBox = d.laps.length > 0;
+  setFieldCall(word.startsWith("BOX") ? "box" : "stay", word, `${why[0].toUpperCase()}${why.slice(1)}.`);
+  $("fpos").textContent = `P${d.position} now`;
+  $("fbox").textContent = canBox ? `P${d.finish[0].toFixed(2)}` : "–";
+  $("fwait").textContent = `P${d.stay_finish.toFixed(2)}`;
+  const same = row && row.call && row.call.startsWith("BOX") === word.startsWith("BOX");
+  $("fnash").textContent = !canBox ? "" : (same ? `Same answer as against ${them} alone.` : `Against ${them} alone the answer is different: ${row && row.call ? row.call.toLowerCase() : "no call"}.`)
+    + ` If every rival planned perfectly: ${d.nash.call.toLowerCase()}.`;
+  $("rjump").textContent = r ? r.jumped_by.toFixed(1) : "–";
+  $("rcost").textContent = r ? `${r.cost.toFixed(1)}s` : "–";
+  $("rtrain").textContent = !r || d.laps.length < 2 ? "–" : d.max_train == null ? "none" : d.max_train === FIELD.MAX_TRAIN ? `${d.max_train}+` : d.max_train;
+  $("rtrainlabel").textContent = r && d.max_train == null ? "boxing now loses out even on a clear road" : "cars we could get stuck behind and still gain";
+  drawRoad(d);
+  const jump = new Map(r ? r.jumpers : []);
+  $("frivals").querySelector("tbody").innerHTML = d.rivals.length ? d.rivals.map(([c, boxes, beat]) => {
+    const j = jump.get(c);
+    return `<tr class="${c === them ? "them" : ""} ${j > 0.5 ? "high" : ""}"><td><b>${esc(c)}</b></td><td>${boxes ? pct(boxes) : "–"}</td>
+      <td>${j == null ? "–" : pct(j)}</td><td>${pct(beat)}</td></tr>`;
+  }).join("") : `<tr><td colspan="4">No car is close enough to change ${esc(us)}'s finishing place.</td></tr>`;
+}
+
+function drawFinish() {
+  const sm = S.summary, laps = [...S.field].filter(([l, d]) => l <= S.lap && d).sort((a, b) => a[0] - b[0]);
+  const box = laps.filter(([, d]) => d.laps.length).map(([l, d]) => [l, d.finish[0]]), wait = laps.map(([l, d]) => [l, d.stay_finish]);
+  const all = [...box, ...wait].map((p) => p[1]);
+  const ticks = niceTicks(1, Math.max(4, ...all)).map((v) => Math.max(1, v)).filter((v, i, a) => a.indexOf(v) === i);
+  const stops = [];
+  sm.rows.forEach((r) => { if (r.lap + 1 <= S.lap && r.events.includes(`${sm.us} boxed`)) stops.push({ x: r.lap + 1, color: "var(--us)", label: `${sm.us} boxed` }); });
+  lineChart($("finishplot"), {
+    x: [S.first, sm.laps_total], y: [ticks[ticks.length - 1], 1], yTicks: ticks, yFmt: (v) => `P${v}`, marks: stops, now: S.lap,
+    series: [{ name: "Box this lap", color: "var(--box)", pts: box }, { name: "Wait", color: "var(--stay)", pts: wait }],
+    extra: (lap) => { const d = S.field.get(lap); return d ? `Call: ${d.call}` : ""; },
+  });
+}
+
+// The road around the point where we rejoin: our car in the middle, everyone driving right.
+function drawRoad(d) {
+  const box = $("roadplot"); box.innerHTML = "";
+  const W = box.clientWidth || 600, H = box.clientHeight || 210, mid = H / 2 - 6, R = FIELD.REACH_S;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Cars around the point where we would rejoin" }, box);
+  const text = (x, y, s, attrs = {}) => { const t = el("text", { x, y, "text-anchor": "middle", ...attrs }, svg); t.textContent = s; return t; };
+  if (!d.rejoin) { text(W / 2, H / 2, "No stop left to make."); return; }
+  const X = (s) => W / 2 + s / R * (W / 2 - 34);
+  el("rect", { x: 0, y: 14, width: W, height: H - 44, rx: 14, fill: "rgba(255,255,255,0.04)" }, svg);
+  el("line", { x1: 8, x2: W - 8, y1: mid, y2: mid, stroke: "var(--axis)", "stroke-dasharray": "10 10" }, svg);
+  [-R, -R / 2, R / 2, R].forEach((s) => text(X(s), H - 8, `${Math.abs(s)}s ${s > 0 ? "ahead" : "behind"}`, { class: "zone" }));
+  const tyres = new Map(ENG.fieldTable(S.eng.race, S.lap, S.eng.us, S.eng.them).map((r) => [r.car, r]));
+  const placed = [], w = 46, h = 26;
+  const chip = (car, s) => {
+    const x = X(s), us = car === S.summary.us, info = tyres.get(car);
+    // cars close together on the road go on separate rows
+    const y = us ? mid : [0, -36, 36, -68, 68].map((o) => mid + o).find((c) => !placed.some((p) => Math.abs(p[0] - x) < w + 4 && Math.abs(p[1] - c) < h + 4)) ?? mid;
+    placed.push([x, y]);
+    const colour = us ? "var(--us)" : info && info.compound !== "?" ? `var(--${{ INTERMEDIATE: "inter" }[info.compound] || String(info.compound).toLowerCase()}, #888)` : "#888";
+    const g = el("g", {}, svg);
+    if (y !== mid) el("line", { x1: x, x2: x, y1: mid, y2: y, stroke: "var(--grid)" }, g);
+    el("rect", { x: x - w / 2, y: y - h / 2, width: w, height: h, rx: 9, class: "chip", style: `stroke:${colour}${us ? ";fill:var(--us)" : ""}` }, g);
+    const t = el("text", { x, y: y + 4, "text-anchor": "middle", class: "code", style: us ? "fill:#04211d" : "" }, g); t.textContent = car;
+    tipOn(g, () => us ? `<b>${esc(car)}</b>where we rejoin, on new tyres` : `<b>${esc(car)}</b>${Math.abs(s).toFixed(1)}s ${s > 0 ? "ahead of" : "behind"} us when we rejoin` +
+      (info ? `<br>${esc(info.compound)}, ${info.age} laps old` : ""));
+  };
+  chip(S.summary.us, 0);
+  d.rejoin.queue.forEach(([c, s]) => chip(c, s));
+  d.rejoin.behind.forEach(([c, s]) => chip(c, -s));
+}
+
 // ---------------------------------------------------------------- history (laps up to now)
 function drawHistory() {
   const sm = S.summary;
@@ -441,7 +550,9 @@ function renderRival(x, d) {
   if (okFrom != null && okFrom <= laps[n - 1]) {
     const i0 = laps.indexOf(okFrom);
     el("rect", { x: m.l + i0 * bw, y: m.t, width: (n - i0) * bw, height: H - m.t - m.b, fill: "rgba(10,172,35,0.08)" }, svg);
-    const t = el("text", { x: m.l + i0 * bw + 6, y: m.t + 12 }, svg); t.textContent = "undercut works from here";
+    const right = i0 > n / 2; // no room to the right: write it to the left of the shading
+    const t = el("text", { x: m.l + i0 * bw + (right ? -6 : 6), y: m.t + 12, "text-anchor": right ? "end" : "start" }, svg);
+    t.textContent = right ? "undercut works from here →" : "undercut works from here";
   }
   const tip = $("tooltip");
   laps.forEach((lap, i) => {

@@ -83,6 +83,15 @@ function fillTests(ev) {
   const labels = { "(-0.001, 0.1]": "0–10%", "(0.1, 0.3]": "10–30%", "(0.3, 0.5]": "30–50%", "(0.5, 0.7]": "50–70%", "(0.7, 0.9]": "70–90%", "(0.9, 1.0]": "90–100%" };
   $("cal-table").querySelector("tbody").innerHTML = ev.live.calibration.map(([bin, real, n]) =>
     `<tr><td>${labels[bin] || bin}</td><td>${pct(real)}</td><td>${n.toLocaleString()}</td></tr>`).join("");
+  if (ev.field) {
+    const F = ev.field;
+    set("f_jump", F.jumped.model_mae.toFixed(2)); set("f_jump_const", F.jumped.constant_mae.toFixed(2));
+    set("f_n", F.at_stops.n.toLocaleString());
+    $("queue-table").querySelector("tbody").innerHTML = F.by_queue.map(([n, stops, lost], i) =>
+      `<tr><td>${n.replace("-", "–")}</td><td>${i ? `${lost.toFixed(1)} s` : "0 (clear road)"}</td><td>${stops}</td></tr>`).join("");
+    $("field-table").querySelector("tbody").innerHTML = [["One rival at a time (Steps 1–9)", F.at_stops.engine], ["Whole field", F.at_stops.field],
+      ["Whole field, traffic switched off", F.at_stops.without_traffic]].map(([n, s]) => `<tr><td>${n}</td><td>${s[0].toFixed(3)}</td></tr>`).join("");
+  }
   const late = ev.live.by_laps_left.find((r) => r[0] === "1-10");
   if (late) { set("late_pw", late[2].toFixed(3)); set("late_simple", late[3].toFixed(3)); }
   const c = ev.live.calibration.find((r) => r[0] === "(0.7, 0.9]");
@@ -112,10 +121,14 @@ function fillParams(p, P) {
     ["Pace wobble after stops", `${f(p.sigma_base)} s/lap`, "How uncertain the pace is after the stops", 8],
     ["Chaos allowance", pct(p.incident), "Cycles decided by slow stops, damage or penalties", 8],
     ["Stop must beat waiting by", "2 points <small>assumed</small>", "A stop can't be undone, so ties go to waiting", 9],
+    ["Queue distance", "8 s <small>assumed</small>", "Whole field: cars this close ahead can slow you after a stop", 10],
+    ["Queue price", `${f(p.traffic_price)} s`, "Whole field: seconds really lost for each second the queue sum predicts", 10],
+    ["Rejoin wobble", `${f(p.rejoin_sd, 1)} s`, "Whole field: how far off the rejoin guess usually is", 10],
+    ["Rival planning", `${p.nash_beta} <small>0 = tyre age only</small>`, "Whole field: how hard rivals chase places", 10],
     ["Rival timing looked at", "20 laps <small>assumed</small>", "How far ahead it imagines the rival's stop", 9],
   ];
   $("param-table").querySelector("tbody").innerHTML = rows.map(([n, v, w, s]) =>
-    `<tr><td><b>${n}</b></td><td>${v}</td><td>${w}</td><td><a href="#${["", "pace", "tyres", "pitloss", "undercut", "rival", "traffic", "passing", "unsure", "decide"][s]}">${s}</a></td></tr>`).join("");
+    `<tr><td><b>${n}</b></td><td>${v}</td><td>${w}</td><td><a href="#${["", "pace", "tyres", "pitloss", "undercut", "rival", "traffic", "passing", "unsure", "decide", "field"][s]}">${s === 10 ? "Bonus" : s}</a></td></tr>`).join("");
 }
 
 // ---- pictures
