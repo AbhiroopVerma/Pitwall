@@ -6,6 +6,7 @@
 Output:
     index.html, app.js, engine.js, style.css   the dashboard and the JavaScript engine (pitwall/web)
     traffic.js, field-worker.js                the whole-field engine, run in a background worker
+    drive.js                                   our own race when we log different stops
     report.html, report.js                     the Report tab: the plain-words manual
     data/index.json                            races, fitted parameters, quadrature nodes
     data/eval.json                             test scores (from evaluate.py), shown in the report

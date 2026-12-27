@@ -1,10 +1,12 @@
-// PITWALL dashboard: plays a real race lap by lap and shows the engine's call each lap.
+// PITWALL dashboard: plays a race lap by lap and shows the engine's call each lap.
+// Our stops are either the real car's or the ones you log ("We boxed" / "We stayed out"), and the
+// advice follows them. The rest of the page only sees a race: it does not know where it came from.
 // The engine (engine.js, a port of model.py) runs here in the browser and answers from laps
 // <= the lap shown; this page draws nothing past that lap. No server is needed.
 // The whole-field engine (traffic.js) is slower, so it runs in field-worker.js and fills in.
 "use strict";
 
-const ENG = window.Pitwall, FIELD = window.PitwallField;
+const ENG = window.Pitwall, FIELD = window.PitwallField, DRIVE = window.PitwallDrive;
 let INDEX = null, PARAMS = null;
 const RACES = new Map();
 
@@ -13,6 +15,15 @@ const S = {
   races: [], summary: null, lap: null, first: 2, last: 2,
   playing: false, timer: null, details: new Map(), key: "",
   worker: null, field: new Map(), fieldError: "",
+  real: null,      // the race as it happened
+  log: null,       // our logged stops, or null to follow the real ones: {start, boxes: lap -> compound, stayed}
+  simFrom: null,   // first lap of ours that is simulated
+  asking: false, waitingFor: null, tyrePicked: false,
+};
+const QUIET_LAPS = 3; // after "We stayed out", laps before asking again
+const saved = { // the browser may refuse storage: then nothing is remembered
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* not remembered */ } },
 };
 const pct = (x) => (x == null ? "–" : `${Math.round(x * 100)}%`);
 const sec = (x, d = 1) => (x == null ? "–" : `${x > 0 ? "+" : x < 0 ? "−" : "±"}${Math.abs(x).toFixed(d)}s`);
@@ -74,31 +85,94 @@ async function loadRace(startLap) {
   pause();
   const year = $("year").value, circuit = $("circuit").value, us = $("us").value, them = $("them").value;
   if (us === them) { alert("Pick two different cars."); return; }
-  $("loading").hidden = false;
-  try {
-    const race = await raceObj(year, circuit);
-    S.eng = new ENG.Engine(race, us, them, PARAMS);
-    const rows = [];
-    for (let t = 2; t < race.laps_total; t++) {
-      rows.push(ENG.summaryRow(S.eng, t));
-      if (t % 8 === 0) { $("loadmsg").textContent = `Running the engine: lap ${t} of ${race.laps_total}`; await nextFrame(); }
-    }
-    const meta = INDEX.races.find((r) => r.year === +year && r.circuit === circuit);
-    S.summary = { year: +year, circuit, us, them, laps_total: race.laps_total, dry: meta.dry, rows,
-      result: ENG.result(race, us, them), fitted_on: PARAMS.fitted_on };
-  } finally { $("loading").hidden = true; }
-  S.details = new Map();
-  $("calllabel").textContent = them;
-  const rows = S.summary.rows;
-  S.first = rows[0].lap; S.last = rows[rows.length - 1].lap;
+  $("loading").hidden = false; $("loadmsg").textContent = "Loading the race";
+  try { S.real = await raceObj(year, circuit); await nextFrame(); } finally { $("loading").hidden = true; }
+  const meta = INDEX.races.find((r) => r.year === +year && r.circuit === circuit);
+  S.summary = { year: +year, circuit, us, them, laps_total: S.real.laps_total, dry: meta.dry };
+  $("calllabel").textContent = $("whylabel").textContent = them;
+  S.first = 2; S.last = S.real.laps_total - 1;
   $("slider").min = S.first; $("slider").max = S.last;
   $("laptotal").textContent = `/ ${S.summary.laps_total}`;
-  $("foot").textContent = `${year} ${circuit} · ${us} (us) vs ${them} · parameters fitted on ${S.summary.fitted_on}` +
-    (S.summary.dry ? "" : " · wet running in this race: the models cover dry running only") +
+  $("foot").textContent = `${year} ${circuit} · ${us} (us) vs ${them} · parameters fitted on ${PARAMS.fitted_on}` +
+    (meta.dry ? "" : " · wet running in this race: the models cover dry running only") +
     ` · each call uses only laps up to the one shown · the engine runs in your browser`;
-  const lap = Math.min(Math.max(startLap || S.first, S.first), S.last);
-  startField(year, circuit, us, lap);
+  startMode(Math.min(Math.max(startLap || S.first, S.first), S.last));
+}
+
+// ---------------------------------------------------------------- whose stops
+// Until the lap on screen our car did what it really did; from here on it is up to the log.
+function startMode(lap) {
+  const canLog = S.summary.dry, want = canLog && saved.get("mode") !== "real";
+  S.log = want ? { start: lap, boxes: new Map(), stayed: null } : null;
+  document.querySelectorAll("#mode button").forEach((b) => {
+    b.classList.toggle("on", (b.dataset.mode === "log") === want);
+    b.setAttribute("aria-pressed", String((b.dataset.mode === "log") === want));
+    if (b.dataset.mode === "log") { b.disabled = !canLog; b.title = canLog ? "" : "Dry races only: our laps after a stop can't be simulated in the wet"; }
+  });
+  S.field = new Map();
+  buildRace(lap);
   setLap(lap);
+}
+$("mode").addEventListener("click", (e) => {
+  const mode = e.target.dataset.mode;
+  if (!mode || !S.summary) return;
+  pause(); saved.set("mode", mode); startMode(S.lap);
+});
+
+// The race our car has had, given its stops. Calls already made for laps before `lap` still stand.
+function buildRace(lap) {
+  const sm = S.summary, { us, them } = sm;
+  let race = S.real; S.simFrom = null;
+  if (S.log) {
+    const stops = new Map(DRIVE.realStops(S.real, us).filter((l) => l <= S.log.start).map((l) => [l, S.real.at("compound", l + 1, us)]));
+    S.log.boxes.forEach((c, l) => stops.set(l, c));
+    ({ race, from: S.simFrom } = DRIVE.drive(S.real, us, stops, PARAMS));
+  }
+  S.eng = new ENG.Engine(race, us, them, PARAMS);
+  sm.rows = [];
+  for (let t = S.first; t <= S.last; t++) sm.rows.push(ENG.summaryRow(S.eng, t));
+  sm.result = ENG.result(race, us, them);
+  S.details = new Map();
+  S.field = new Map([...S.field].filter(([l]) => l < lap));
+  startField(lap);
+}
+
+// Log what our car did at the end of the next lap: `compound` if it boxed, null if it stayed out
+function logStop(compound) {
+  if (!S.log || S.lap >= S.last) return;
+  const lap = S.lap + 1, resume = S.asking || S.playing, L = S.log;
+  L.start = Math.min(L.start, S.lap);
+  [...L.boxes.keys()].filter((l) => l >= lap).forEach((l) => L.boxes.delete(l));
+  L.stayed = compound ? null : S.lap;
+  if (compound) L.boxes.set(lap, compound);
+  S.tyrePicked = false;
+  buildRace(lap);
+  setLap(lap);
+  if (resume) play();
+}
+function undoStop() {
+  const lap = Math.max(...S.log.boxes.keys());
+  pause();
+  S.log.boxes.delete(lap); S.log.stayed = null;
+  buildRace(lap);
+  setLap(lap - 1);
+}
+$("boxed").addEventListener("click", () => logStop($("tyre").value));
+$("stayed").addEventListener("click", () => logStop(null));
+$("undo").addEventListener("click", undoStop);
+$("tyre").addEventListener("change", () => { S.tyrePicked = true; });
+
+const theCall = (d) => FIELD.capped(d, $("limit").value === "" ? null : +$("limit").value);
+const quiet = (lap) => S.log && S.log.stayed != null && lap >= S.log.stayed && lap < S.log.stayed + QUIET_LAPS;
+// Is there a box call on this lap that nobody has answered?
+function unanswered() {
+  const d = S.field.get(S.lap);
+  return !!(S.log && d && S.lap < S.last && theCall(d)[0].startsWith("BOX") && !quiet(S.lap) && !S.log.boxes.has(S.lap + 1));
+}
+function ask() { // stop the clock until we know what our car did
+  pause(); S.asking = true;
+  $("live").lastElementChild.textContent = "WAITING FOR YOU";
+  $("ask").classList.add("waiting");
 }
 
 // ---------------------------------------------------------------- playback
@@ -120,39 +194,50 @@ function schedule() {
   if (S.lap >= S.last) { pause(); return; }
   tickLen = delayFor(S.lap); tickStart = performance.now();
   cancelAnimationFrame(raf); raf = requestAnimationFrame(animateTick);
-  S.timer = setTimeout(() => { setLap(S.lap + 1); schedule(); }, tickLen);
+  S.timer = setTimeout(nextLap, tickLen);
+}
+function nextLap() {
+  // never run past a lap whose call is still being worked out: it might be "box"
+  if (S.log && !S.field.has(S.lap) && !S.fieldError) { S.waitingFor = S.lap; return; }
+  setLap(S.lap + 1); schedule();
 }
 function play() {
   if (!S.summary) return;
   if (S.lap >= S.last) setLap(S.first);
+  if (unanswered()) { ask(); return; }
   S.playing = true; $("play").classList.add("on"); $("play").textContent = "❚❚";
   $("live").classList.add("on"); $("live").lastElementChild.textContent = "LIVE REPLAY";
   schedule();
 }
 function pause() {
-  S.playing = false; clearTimeout(S.timer); cancelAnimationFrame(raf);
+  S.playing = false; S.asking = false; S.waitingFor = null; $("ask").classList.remove("waiting"); clearTimeout(S.timer); cancelAnimationFrame(raf);
   $("play").classList.remove("on"); $("play").textContent = "▶";
   $("live").classList.remove("on"); $("live").lastElementChild.textContent = "REPLAY PAUSED";
   $("tick").firstElementChild.style.width = "0";
 }
 $("play").addEventListener("click", () => (S.playing ? pause() : play()));
 $("back").addEventListener("click", () => S.summary && setLap(Math.max(S.first, S.lap - 1)));
-$("fwd").addEventListener("click", () => S.summary && setLap(Math.min(S.last, S.lap + 1)));
+$("fwd").addEventListener("click", () => S.summary && (unanswered() ? logStop(null) : setLap(Math.min(S.last, S.lap + 1))));
 $("slider").addEventListener("input", (e) => setLap(+e.target.value));
 $("speed").addEventListener("change", () => S.playing && schedule());
 document.addEventListener("keydown", (e) => {
   if (["SELECT", "INPUT"].includes(document.activeElement.tagName) && e.key !== " ") return;
   if (e.key === " ") { e.preventDefault(); S.playing ? pause() : play(); }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "b" && S.log) $("boxed").click();
+  if (e.key === "s" && S.log) $("stayed").click();
   if (e.key === "ArrowRight") $("fwd").click();
   if (e.key === "ArrowLeft") $("back").click();
 });
 
 function setLap(lap) {
+  if (S.asking && lap !== S.lap) pause();
+  if (lap !== S.lap) S.tyrePicked = false;
   S.lap = lap;
   $("slider").value = lap; $("lapnow").textContent = lap;
   history.replaceState(null, "", `#${S.summary.year}/${S.summary.circuit}/${S.summary.us}/${S.summary.them}/${lap}`);
   drawHistory();
-  if (S.worker) S.worker.postMessage({ lap });
+  S.worker.postMessage({ lap });
   renderFieldGame();
   getDetail(lap).then((d) => { if (S.lap === lap) renderDetail(d); });
   if (lap + 1 <= S.last) getDetail(lap + 1);
@@ -300,59 +385,76 @@ function renderField(rows, trafficCar) {
     const cls = r.us ? "us" : r.them ? "them" : r.car === trafficCar ? "traffic" : "";
     const intv = r.pos === 1 ? "Leader" : r.laps_down ? `+${r.laps_down} lap${r.laps_down > 1 ? "s" : ""}` : `+${r.interval.toFixed(1)}`;
     const L = tyreLetter(r.compound);
-    return `<tr class="${cls}"><td>${r.pos}</td><td><b>${esc(r.car)}</b>${r.pit ? '<span class="pitflag">PIT</span>' : ""}${r.car === trafficCar ? '<span class="pitflag">traffic if we box</span>' : ""}</td>
+    return `<tr class="${cls}"><td>${r.pos}</td><td><b>${esc(r.car)}</b>${r.us && simulated() ? '<span class="simtag">simulated</span>' : ""}${r.pit ? '<span class="pitflag">PIT</span>' : ""}${r.car === trafficCar ? '<span class="pitflag">traffic if we box</span>' : ""}</td>
       <td>${intv}</td><td><div class="tyrecell"><span class="tyre sm ${L}">${L}</span>${r.age}</div></td><td>${r.stops}</td></tr>`;
   }).join("");
 }
 
 // ---------------------------------------------------------------- the whole field
-function startField(year, circuit, us, lap) {
+function startField(lap) {
   if (S.worker) S.worker.terminate();
-  S.field = new Map(); S.fieldError = "";
-  const meta = INDEX.races.find((r) => r.year === +year && r.circuit === circuit);
+  S.fieldError = "";
   S.worker = new Worker("field-worker.js");
   S.worker.onmessage = (e) => {
-    if (e.data.error) { S.fieldError = e.data.error; renderFieldGame(); return; }
-    S.field.set(e.data.lap, e.data.d);
-    if (e.data.lap === S.lap) renderFieldGame();
-    else if (e.data.lap < S.lap) drawFinish();
+    if (e.data.error) S.fieldError = e.data.error;
+    else S.field.set(e.data.lap, e.data.d);
+    if (e.data.error || e.data.lap === S.lap) renderFieldGame();
+    else if (e.data.lap < S.lap) { drawFinish(); drawTimeline(); }
+    if (S.waitingFor === S.lap && (S.fieldError || S.field.has(S.lap)) && S.playing) { S.waitingFor = null; nextLap(); }
   };
   S.worker.onerror = (e) => { S.fieldError = e.message || "the worker did not start"; renderFieldGame(); };
-  S.worker.postMessage({ file: `data/races/${meta.file}`, params: INDEX.params, gh: INDEX.gh, us, lap });
+  const { year, circuit, laps_total, laps, cars, neutral, line, y, age, compound, pit_in, pit_out } = S.eng.race;
+  S.worker.postMessage({ race: { year, circuit, laps_total, laps, cars, neutral, line, y, age, compound, pit_in, pit_out },
+    params: INDEX.params, gh: INDEX.gh, us: S.summary.us, lap,
+    laps: S.summary.rows.map((r) => r.lap).filter((l) => !S.field.has(l)) });
 }
 $("limit").addEventListener("change", () => S.summary && renderFieldGame());
 
 function setFieldCall(kind, word, why) {
   const c = $("fcallcard");
-  c.classList.remove("box", "stay", "wait"); c.classList.add(kind);
+  c.classList.remove("box", "plan", "stay", "wait"); c.classList.add(kind);
   $("fcallword").textContent = word; $("fcallwhy").textContent = why;
 }
 
+const place = (x) => `P${x.toFixed(1)}`;
+function whyField(d, word, why) {
+  if (word.startsWith("BOX")) {
+    const gain = d.stay_finish - d.finish[0];
+    return d.laps.length < 2 ? "Last chance to make the stop." : gain < 0.1 ? "Boxing now is slightly better than waiting."
+      : `Boxing now is worth about ${gain.toFixed(1)} places over waiting.`;
+  }
+  return `${why[0].toUpperCase()}${why.slice(1)}.`;
+}
+
 function renderFieldGame() {
-  const { us, them } = S.summary, d = S.field.get(S.lap), row = S.summary.rows.find((r) => r.lap === S.lap);
-  drawFinish();
+  const { us, them } = S.summary, race = S.eng.race, d = S.field.get(S.lap), row = S.summary.rows.find((r) => r.lap === S.lap);
+  drawFinish(); drawTimeline(); renderLog();
+  ["fbox", "fwait"].forEach((id) => ($(id).textContent = "–"));
+  const running = race.has(us, S.lap), pos = running ? race.order(S.lap).indexOf(us) + 1 : null;
+  $("fpos").textContent = pos ? `P${pos} now` : "–";
+  const [comp, age] = running ? race.tyre(us, S.lap) : ["?", 0];
+  $("ftyre").innerHTML = !running ? "" : comp === "?" ? "in the pits" : `<span class="tyre sm ${tyreLetter(comp)}">${tyreLetter(comp)}</span>${age} laps old`;
+  $("fstats").hidden = S.lap >= S.last || !d || !d.laps.length; // nothing to choose between
+  if (S.lap >= S.last) return renderFlag();
   if (!d) {
-    ["fbox", "fwait", "rjump", "rcost", "rtrain", "fpos"].forEach((id) => ($(id).textContent = "–"));
-    $("fnash").textContent = "\u00a0"; $("roadplot").innerHTML = "";
+    $("fnash").textContent = $("roadsay").textContent = "\u00a0"; $("roadplot").innerHTML = "";
     $("frivals").querySelector("tbody").innerHTML = "";
     if (S.fieldError) setFieldCall("wait", "Not available", S.fieldError);
-    else if (S.field.has(S.lap)) setFieldCall("wait", "No call", S.lap >= S.last ? "The race is over." : "Not enough clean laps to measure pace yet.");
-    else setFieldCall("wait", "Working it out…", "Playing out every car's stop. This takes a few seconds after loading a race.");
+    else if (!running) setFieldCall("wait", "Not running", `${us}'s race ended on lap ${race.lastLap(us, S.lap)}.`);
+    else if (S.field.has(S.lap)) setFieldCall("wait", "No call yet", "Not enough clean laps to measure pace yet.");
+    else setFieldCall("wait", "Working it out…", "Playing out every car's stop.");
     return;
   }
-  const limit = $("limit").value === "" ? null : +$("limit").value;
-  const [word, why] = FIELD.capped(d, limit), r = d.rejoin, canBox = d.laps.length > 0;
-  setFieldCall(word.startsWith("BOX") ? "box" : "stay", word, `${why[0].toUpperCase()}${why.slice(1)}.`);
-  $("fpos").textContent = `P${d.position} now`;
-  $("fbox").textContent = canBox ? `P${d.finish[0].toFixed(2)}` : "–";
-  $("fwait").textContent = `P${d.stay_finish.toFixed(2)}`;
-  const same = row && row.call && row.call.startsWith("BOX") === word.startsWith("BOX");
+  const [word, why] = theCall(d), r = d.rejoin, canBox = d.laps.length > 0, box = word.startsWith("BOX");
+  if (box && S.log && S.log.boxes.has(S.lap + 1)) setFieldCall("stay", "BOXING", `Logged: we box at the end of lap ${S.lap + 1}.`);
+  else if (box && quiet(S.lap)) setFieldCall("stay", "STAYING OUT", `Logged. Boxing still looks better, so it will ask again on lap ${S.log.stayed + QUIET_LAPS}.`);
+  else setFieldCall(box ? "box" : "stay", word, whyField(d, word, why));
+  if (canBox) $("fbox").textContent = place(d.finish[0]);
+  $("fwait").textContent = d.laps.length === 1 ? "–" : place(d.stay_finish);
+  const same = row && row.call && row.call.startsWith("BOX") === box;
   $("fnash").textContent = !canBox ? "" : (same ? `Same answer as against ${them} alone.` : `Against ${them} alone the answer is different: ${row && row.call ? row.call.toLowerCase() : "no call"}.`)
     + ` If every rival planned perfectly: ${d.nash.call.toLowerCase()}.`;
-  $("rjump").textContent = r ? r.jumped_by.toFixed(1) : "–";
-  $("rcost").textContent = r ? `${r.cost.toFixed(1)}s` : "–";
-  $("rtrain").textContent = !r || d.laps.length < 2 ? "–" : d.max_train == null ? "none" : d.max_train === FIELD.MAX_TRAIN ? `${d.max_train}+` : d.max_train;
-  $("rtrainlabel").textContent = r && d.max_train == null ? "boxing now loses out even on a clear road" : "cars we could get stuck behind and still gain";
+  $("roadsay").textContent = r ? roadWords(d) : "\u00a0";
   drawRoad(d);
   const jump = new Map(r ? r.jumpers : []);
   $("frivals").querySelector("tbody").innerHTML = d.rivals.length ? d.rivals.map(([c, boxes, beat]) => {
@@ -360,6 +462,43 @@ function renderFieldGame() {
     return `<tr class="${c === them ? "them" : ""} ${j > 0.5 ? "high" : ""}"><td><b>${esc(c)}</b></td><td>${boxes ? pct(boxes) : "–"}</td>
       <td>${j == null ? "–" : pct(j)}</td><td>${pct(beat)}</td></tr>`;
   }).join("") : `<tr><td colspan="4">No car is close enough to change ${esc(us)}'s finishing place.</td></tr>`;
+  if (S.playing && unanswered()) ask();
+}
+
+function roadWords(d) {
+  const r = d.rejoin, n = Math.round(r.jumped_by), cars = (k) => `${k} car${k === 1 ? "" : "s"}`;
+  const train = d.laps.length < 2 ? "" : d.max_train == null ? " Not worth it even on a clear road." : d.max_train === 0 ? " Only worth it on a clear road."
+    : ` Still worth it stuck behind up to ${cars(d.max_train)}${d.max_train === FIELD.MAX_TRAIN ? " or more" : ""}.`;
+  return `${n ? `About ${cars(n)} would jump us` : "Nobody should jump us"}, and traffic would cost about ${r.cost.toFixed(1)}s.${train}`;
+}
+
+// The buttons, and what is real and what is simulated
+function renderLog() {
+  const { us } = S.summary, L = S.log, lap = S.lap + 1, race = S.eng.race;
+  $("ask").hidden = !L || S.lap >= S.last || !race.has(us, S.lap);
+  $("askq").textContent = `End of lap ${lap}: what did our car do?`;
+  if (L && !S.tyrePicked) $("tyre").value = L.boxes.get(lap) || DRIVE.pickTyre(race, us, S.lap, PARAMS);
+  const last = L && L.boxes.size ? Math.max(...L.boxes.keys()) : null;
+  $("undo").hidden = last == null;
+  $("undo").textContent = `Undo our lap ${last} stop`;
+  const old = simulated() && race.age[us][race.idx.get(S.lap)] > ENG.liveNorm(race, PARAMS, race.at("compound", S.lap, us), S.lap);
+  $("fstate").textContent = !L ? `Following ${us}'s real stops.`
+    : !simulated() ? "Every lap so far is real." : `Our laps are simulated from lap ${S.simFrom}. The other cars are real and don't react to us.`
+      + (old ? " These tyres are past a normal stint here, so our pace is a guess." : "");
+}
+const simulated = () => S.simFrom != null && S.simFrom <= S.lap;
+
+function renderFlag() {
+  const { us } = S.summary, race = S.eng.race, stops = (r) => {
+    const l = r.stopLaps(us, r.laps_total);
+    return l.length ? `stopping on lap${l.length > 1 ? "s" : ""} ${l.join(", ")}` : "without stopping";
+  };
+  const p = DRIVE.finishPlace(race, us), q = DRIVE.finishPlace(S.real, us);
+  const oneSet = simulated() && race.compoundsUsed(us, race.laps_total).size < 2;
+  setFieldCall(p <= q ? "stay" : "plan", `P${p} AT THE FLAG`, !simulated() ? `${us} finished P${p}, ${stops(race)}.`
+    : `We finished P${p}, ${stops(race)}. The real ${us} finished P${q}, ${stops(S.real)}.` + (oneSet ? " But we only used one compound, which is against the rules in a dry race." : ""));
+  $("roadplot").innerHTML = ""; $("roadsay").textContent = "The race is over."; $("fnash").textContent = "\u00a0";
+  $("frivals").querySelector("tbody").innerHTML = "";
 }
 
 function drawFinish() {
@@ -434,9 +573,13 @@ function drawHistory() {
     x: xr, y: [span[0], span[span.length - 1]], yTicks: span, yFmt: (v) => `${v > 0 ? "+" : ""}${v}s`, marks, now: S.lap, zero: true,
     series: [{ name: "Gap", color: "var(--gapline)", pts: gaps }],
   });
-  drawTimeline(stops);
   const log = [];
-  sm.rows.forEach((r) => r.lap + 1 <= S.lap && r.events.forEach((e) => log.push(`Lap ${r.lap + 1}: ${e}`)));
+  const really = S.log ? DRIVE.realStops(S.real, sm.us).filter((l) => !stops.us.includes(l)) : [];
+  sm.rows.forEach((r) => {
+    if (r.lap + 1 > S.lap) return;
+    r.events.forEach((e) => log.push(`Lap ${r.lap + 1}: ${e}`));
+    if (really.includes(r.lap + 1)) log.push(`Lap ${r.lap + 1}: the real ${sm.us} boxed here, we didn't`);
+  });
   if (S.lap >= S.last) {
     const R = sm.result;
     log.push(`<span class="result">Final: ${sm.us} ${R.gap < 0 ? "ahead of" : "behind"} ${sm.them} by ${Math.abs(R.gap).toFixed(1)}s</span>`);
@@ -445,11 +588,12 @@ function drawHistory() {
     : "<li>No stops yet.</li>";
 }
 
-function drawTimeline(stops) {
-  const sm = S.summary;
+function drawTimeline() {
+  const sm = S.summary, race = S.eng.race, stops = { us: race.stopLaps(sm.us, S.lap), them: race.stopLaps(sm.them, S.lap) };
+  const said = (lap) => { const d = S.field.get(lap); return d ? theCall(d)[0] : null; };
   $("timeline").innerHTML = sm.rows.map((r) => {
     const shown = r.lap <= S.lap;
-    const c = !shown || !r.call ? "" : r.call.startsWith("BOX") ? "c-box" : r.call.startsWith("PLAN") ? "c-plan" : "c-stay";
+    const word = shown && said(r.lap), c = !word ? "" : word.startsWith("BOX") ? "c-box" : "c-stay";
     const mu = shown && stops.us.includes(r.lap) ? '<span class="m us"></span>' : "";
     const mt = shown && stops.them.includes(r.lap) ? '<span class="m them"></span>' : "";
     const sc = shown && r.neutral ? "sc" : "";
@@ -459,7 +603,7 @@ function drawTimeline(stops) {
     const lap = +el.dataset.lap, r = sm.rows.find((q) => q.lap === lap);
     el.addEventListener("click", () => setLap(lap));
     tipOn(el, () => lap > S.lap ? `<b>Lap ${lap}</b>not raced yet` :
-      `<b>Lap ${lap}</b>${r.call ? esc(r.call) : "no call"}${r.neutral ? "<br>safety car / VSC" : ""}`);
+      `<b>Lap ${lap}</b>${esc(said(lap) || "no call")}${r.neutral ? "<br>safety car / VSC" : ""}`);
   });
 }
 
@@ -595,5 +739,12 @@ function showTip(html, e) {
 }
 
 let rs = null;
+function showMore(on) {
+  $("more").hidden = !on; $("morebtn").setAttribute("aria-expanded", String(on));
+  $("morebtn").textContent = on ? "Hide the numbers" : "Show all the numbers";
+  saved.set("more", on ? "1" : "");
+}
+$("morebtn").addEventListener("click", () => { showMore($("more").hidden); if (S.summary) setLap(S.lap); }); // charts measure themselves
+showMore(saved.get("more") === "1");
 addEventListener("resize", () => { clearTimeout(rs); rs = setTimeout(() => S.summary && setLap(S.lap), 150); });
-init().catch((e) => { $("loading").hidden = true; $("callword").textContent = "Could not load the race data"; $("callwhy").textContent = String(e); });
+init().catch((e) => { $("loading").hidden = true; setFieldCall("wait", "Could not load", String(e)); });

@@ -567,7 +567,9 @@
     liveNorm, cycleGap, undercutLaps, pAheadAtFlag, erf,
     // shared with traffic.js
     median, phi, sigmoid, gain, paceGap, basePaceGap, followingLaps, carState, fieldOffset, fieldAt,
-    FOLLOW_S, LAP_NOISE_S, STOP_MARGIN };
+    FOLLOW_S, LAP_NOISE_S, STOP_MARGIN,
+    // shared with drive.js
+    FUEL_S_PER_LAP, NEUTRAL_RATIO };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Pitwall = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -7,6 +7,7 @@ What is measured, per circuit where there is enough data (shrunk towards the ove
   it on the in-lap (about 15%, but about 80% where the box is past the line: Monaco, Montreal)
 - tyre ageing w: slope of fuel-corrected lap time within a stint
 - new-set gain D(age) = d0 + d1 * age: pace before a stop vs laps 2-5 on the new set
+- tyre curve: how much slower a lap is at each tyre age, for simulating our own stops (web/drive.js)
 - normal stint length: 90th percentile, by compound
 - pass hazard: P(pass this lap | within 1 s), logit = a_circuit + b * tyre advantage / 10
 - rival stop hazard: logit on x = tyre age / normal stint
@@ -106,6 +107,30 @@ def stint_rows(r: Race) -> tuple[list, list, list]:
                               post=float(r.y.loc[post, car].median()) if len(post) >= 2 else np.nan,
                               post_lap=float(np.mean(post)) if post else np.nan))
     return slopes, lengths, stops
+
+
+TYRE_AGES = np.array([1, 3, 6, 10, 15, 20, 30, 40])
+
+
+def fit_tyre_curve(races: list[Race]) -> list[list[float]]:
+    """Seconds slower than on a one-lap-old set, by tyre age. Each car's own pace and each lap's
+    track are averaged out within a race, so only the tyre is left."""
+    X, Y = [], []
+    for r in races:
+        rows = [(l, c, y, r.age.at[l, c]) for c in r.cars for l, y in r.clean(c, r.laps_total).items()
+                if np.isfinite(r.age.at[l, c])]
+        if len(rows) < 100:
+            continue
+        laps, cars, y, age = zip(*rows)
+        bend = [np.interp(age, TYRE_AGES, row) for row in np.eye(len(TYRE_AGES))[1:]]
+        M = np.column_stack([y, *bend])
+        groups = [np.unique(g, return_inverse=True)[1] for g in (laps, cars)]
+        for _ in range(60):
+            for g in groups:
+                M = M - (pd.DataFrame(M).groupby(g).transform("mean")).to_numpy()
+        Y.append(M[:, 0]); X.append(M[:, 1:])
+    slower = np.linalg.lstsq(np.concatenate(X), np.concatenate(Y), rcond=None)[0]
+    return [[int(a), round(float(s), 3)] for a, s in zip(TYRE_AGES, [0.0, *slower])]
 
 
 def pass_rows(r: Race) -> list[tuple[float, int, int]]:
@@ -390,6 +415,7 @@ def fit(years=TRAIN, verbose: bool = True) -> Params:
 
     allslope = np.concatenate([v for v in slopes.values() if v])
     p.wear_default = float(np.median(allslope))
+    p.tyre_curve = fit_tyre_curve(races)
     p.wear = shrunk({c: [float(np.clip(x, -0.2, 0.3)) for x in v] for c, v in slopes.items()},
                     p.wear_default)
 
@@ -474,6 +500,7 @@ def fit(years=TRAIN, verbose: bool = True) -> Params:
     say(f"  in-lap share     {p.in_share_default:.2f} overall "
         f"({min(p.in_share.values()):.2f} to {max(p.in_share.values()):.2f})")
     say(f"  tyre ageing w    {p.wear_default:.3f}s/lap")
+    say(f"  tyre curve       {', '.join(f'{s:.2f}s at {a} laps' for a, s in p.tyre_curve[1:])}")
     say(f"  new-set gain D   {p.fresh0_default:.2f} + {p.fresh_age:.3f} x age  s/lap  ({len(D)} stops)")
     say(f"  stint norm p90   {p.stint_norm_default}")
     say(f"  pass hazard      equal tyres {1 / (1 + math.exp(-p.pass_a_default)):.1%}/lap, "

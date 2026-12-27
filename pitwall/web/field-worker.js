@@ -1,20 +1,18 @@
 // Runs the whole-field engine off the page's thread: a race takes several seconds.
-// In: {file, params, gh, us, lap}, then {lap} whenever the page moves. Out: {lap, d} per lap,
-// the lap on screen first.
+// In: {race, params, gh, us, laps, lap}, then {lap} whenever the page moves. `race` is lap-by-car
+// tables, wherever they came from: a data file, or our logged stops (drive.js).
+// Out: {lap, d} for each of `laps`, the lap on screen first.
 "use strict";
 importScripts("engine.js", "traffic.js");
 
 let job = null;
 self.onmessage = async (e) => {
   if (job) { job.want = e.data.lap; return; }
-  const { file, params, gh, us, lap } = e.data;
+  const { params, gh, us, laps, lap } = e.data;
   job = { want: lap };
   try {
-    const r = await fetch(file);
-    if (!r.ok) throw new Error(`${file}: ${r.status}`);
-    const race = new self.Pitwall.Race(await r.json()), p = new self.Pitwall.Params(params, gh);
-    const todo = new Set();
-    for (let t = 2; t < race.laps_total; t++) todo.add(t);
+    const race = new self.Pitwall.Race(e.data.race), p = new self.Pitwall.Params(params, gh);
+    const todo = new Set(laps);
     while (todo.size) {
       // the lap on screen, then the ones before it (its chart), then the rest
       let t = [...todo].filter((l) => l <= job.want).pop();

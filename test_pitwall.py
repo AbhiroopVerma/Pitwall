@@ -83,7 +83,7 @@ def test_export_builds_a_static_site(tmp_path):
     import json
     from pitwall.export import build
     site = build(tmp_path / "site", verbose=False)
-    for name in ("index.html", "app.js", "engine.js", "traffic.js", "field-worker.js", "style.css", "report.html", "report.js",
+    for name in ("index.html", "app.js", "engine.js", "traffic.js", "field-worker.js", "drive.js", "style.css", "report.html", "report.js",
                  "CNAME", ".nojekyll", "data/index.json", "data/eval.json"):
         assert (site / name).exists(), name
     index = json.loads((site / "data/index.json").read_text())
@@ -266,3 +266,48 @@ def test_browser_field_engine_matches_python(tmp_path):
             if d.rejoin:
                 assert d.rejoin.jumped_by == pytest.approx(j["rejoin"]["jumped_by"], abs=1e-5)
                 assert d.rejoin.cost == pytest.approx(j["rejoin"]["cost"], abs=1e-5)
+
+
+JS_DRIVE_RUNNER = """
+const fs = require("fs"), path = require("path"), site = process.argv[2];
+const E = require(path.resolve(site, "engine.js")), F = require(path.resolve(site, "traffic.js")), D = require(path.resolve(site, "drive.js"));
+const idx = JSON.parse(fs.readFileSync(path.join(site, "data/index.json"))), p = new E.Params(idx.params, idx.gh);
+const out = {};
+for (const [file, us] of [["2025-las-vegas.json", "PIA"], ["2025-monza.json", "LEC"], ["2026-mexico-city.json", "LEC"]]) {
+  const race = new E.Race(JSON.parse(fs.readFileSync(path.join(site, "data/races", file)))), T = race.laps_total;
+  const real = new Map(D.realStops(race, us).map((l) => [l, race.at("compound", l + 1, us)]));
+  const first = [...real.keys()][0], other = real.get(first) === "HARD" ? "MEDIUM" : "HARD";
+  const same = D.drive(race, us, real, p);
+  // same laps, another compound: every lap from the stop on is simulated, but should land near the truth
+  const again = D.drive(race, us, new Map([...real, [first, other]]), p);
+  const late = D.drive(race, us, new Map([[first + 4, "HARD"]]), p);
+  const line = (r) => race.laps.map((l) => r.at("line", l, us));
+  out[file] = { first, untouched: same.from === null && same.race === race, from: late.from, missed: again.race.at("line", T, us) - race.at("line", T, us),
+    real: line(race), late: line(late.race), stops: late.race.stopLaps(us, T), tyre: late.race.tyre(us, first + 6),
+    others: race.cars.filter((c) => c !== us).every((c) => late.race.line[c] === race.line[c]),
+    call: F.decide(late.race, us, p, first + 6).call };
+}
+console.log(JSON.stringify(out));
+"""
+
+
+def test_logged_stops_rewrite_only_our_own_race(tmp_path):
+    """drive.js: real laps until our stops differ, a sane race after, and advice that follows it."""
+    import json
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("Node.js not installed")
+    from pitwall.export import build
+    site = build(tmp_path / "site", domain=None, verbose=False)
+    (tmp_path / "run.js").write_text(JS_DRIVE_RUNNER)
+    out = json.loads(subprocess.check_output(["node", str(tmp_path / "run.js"), str(site)]))
+    for name, r in out.items():
+        first = r["first"]
+        assert r["untouched"] and r["others"], name
+        assert r["from"] == first                             # the first lap that differs
+        assert r["late"][:first - 1] == r["real"][:first - 1]
+        assert (np.diff([x for x in r["late"] if x is not None]) > 0).all()
+        assert first + 4 in r["stops"] and r["tyre"] == ["HARD", 3]
+        assert r["call"] != "BOX THIS LAP"                    # we just did
+        assert abs(r["missed"]) < 10, (name, r["missed"])
