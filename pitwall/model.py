@@ -83,6 +83,8 @@ class Params:
     again_cost: float = 1.0    # share of a pit loss that extra stop costs
     nash_beta: float = 0.0     # how strongly rivals play for places (0 = the fitted hazard alone)
     nash_gamma: float = 0.9    # discount per lap on places gained by stopping later
+    # drive.js only: seconds a lap is slower than on a new set, as [tyre age, s] points
+    tyre_curve: list = field(default_factory=lambda: [[1, 0.0], [10, 1.0], [40, 2.0]])
     fitted_on: str = "defaults"
 
     # -- lookups ---------------------------------------------------------------------

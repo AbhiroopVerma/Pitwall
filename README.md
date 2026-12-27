@@ -35,17 +35,27 @@ python -m pitwall.dashboard        # builds the site, opens http://127.0.0.1:805
 ![PITWALL dashboard](docs/dashboard.jpg)
 
 It plays any bundled race lap by lap like a live feed: play/pause, 1-5 s per lap or real race
-pace, scrub with the slider or the arrow keys, space to pause. Every lap it shows:
+pace, scrub with the slider or the arrow keys, space to pause. Up front is one call against the whole
+field, a picture of the road where we would rejoin, the running order and the race log.
 
-- **The call** (box this lap / plan a stop / stay out) and P(ahead at the flag) for each option
+**Log your own stops.** When the call is to box, the race stops and waits for **We boxed** or **We
+stayed out** (keys B and S). You can also log a stop on any other lap, or undo the last one. The advice then follows
+what you did. From the first stop that differs from the real one, `web/drive.js` simulates our laps:
+our real pace, corrected for tyre age, plus the pit loss, time stuck behind cars and safety cars. The
+other cars keep their real laps and do not react. Tyre compound does not change our pace, and laps
+beyond a normal stint are a guess. Dry races only. Made to simulate 401 real 2025-26 drives from the
+first stop on, with the real stop laps, it finished a median 0.7 s from the truth, 80% of them between
+-6 and +9 s (this reuses the car's real pace, so it checks the simulation, not a prediction).
+
+**Show all the numbers** opens the rest:
+
+- **The 1v1 call** (box this lap / plan a stop / stay out) and P(ahead at the flag) for each option
 - **Gap, pace and pit loss**, and where we would rejoin if we boxed now
 - **N\*** with the chance the rival stays out that long, or their undercut threat when we lead
 - **Both cars:** tyre, stint length against the normal stint here, pace, the gain from a new set
 - **The rival's stop odds** for each coming lap, if we stay out and if we box (their cover)
-- **Charts** of P(ahead) and the gap so far, with both cars' real stops marked
-- **The whole field:** a second call with its expected finishing place, a picture of the road where
-  we would rejoin, the cars that would jump us, and an optional limit on them
-- **Running order** with tyres, the timeline of every call so far, and the race log
+- **Charts** of P(ahead) and the gap so far, with both cars' stops marked
+- **The whole field:** expected finishing place lap by lap, and the cars we are really racing
 
 The engine answers from laps up to the one shown, and the page draws nothing past it.
 
@@ -241,7 +251,7 @@ What these do and do not show:
 | `pitwall/fit.py` | ~500 | Learns every parameter from 2023-24 |
 | `pitwall/evaluate.py` | ~360 | Scores each part on 2025-26 against baselines |
 | `pitwall/run.py` | ~190 | Replays a race in the terminal |
-| `pitwall/web/` | ~1.3k | The dashboard: page, styles, and `engine.js` and `traffic.js` (the engines, ported to JavaScript) |
+| `pitwall/web/` | ~3k | The dashboard: page, styles, `engine.js` and `traffic.js` (the engines, ported to JavaScript), and `drive.js` (our own logged stops) |
 | `pitwall/export.py` | ~110 | Builds the dashboard as a static site for GitHub Pages |
 | `pitwall/dashboard.py` | ~60 | Builds and previews the site locally |
 | `pitwall/openf1.py` | ~190 | Refetches the bundled data from OpenF1 |

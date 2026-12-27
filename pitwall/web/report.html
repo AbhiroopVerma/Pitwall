@@ -412,7 +412,7 @@
         <div class="step">Bonus step</div>
         <h2>Playing against everyone at once</h2>
         <p>Steps 1–9 look at one rival. But a race has about 20 cars, and when you pit, a whole group can drive past. The
-          <b>"Against the whole field"</b> part of the dashboard handles that. It uses the same sums, for every pair of cars.</p>
+          big call on the dashboard handles that. It uses the same sums, for every pair of cars.</p>
         <h3>1. Where do you come out?</h3>
         <p>Pitwall moves every car forward to the moment you leave the pits. Some cars that were behind you will have gone past: those are
           the cars that <b>jump you</b>. On races it had never seen, its count was off by only <b data-v="f_jump">0.74</b> cars on average.
@@ -439,6 +439,10 @@
             Real teams mostly pit when their tyres are old. They don't act like perfect chess players. So the main call uses that small
             boost, and the dashboard also tells you what the call would be if every rival planned perfectly.</div>
         </div>
+        <h3>5. What if you stop on a different lap?</h3>
+        <p>On the dashboard you tell Pitwall what your car did: <b>We boxed</b> or <b>We stayed out</b>. If that's different from the real race, your
+          laps after it are simulated: your car's real pace, adjusted for how old the tyres are now, plus the pit stop and any time stuck
+          behind other cars. The other cars still do exactly what they did in the real race, so they don't react to you.</p>
         <h3>Did it help?</h3>
         <p>At <b data-v="f_n">2,159</b> match-ups from real pit stops in 2025–26, guessing who would finish ahead:</p>
         <table class="nice compact" id="field-table"><thead><tr><th>Version</th><th>Score (lower is better)</th></tr></thead><tbody></tbody></table>
