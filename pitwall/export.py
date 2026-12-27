@@ -5,14 +5,15 @@
 
 Output:
     index.html, app.js, engine.js, style.css   the dashboard and the JavaScript engine (pitwall/web)
+    traffic.js, field-worker.js                the whole-field engine, run in a background worker
     report.html, report.js                     the Report tab: the plain-words manual
     data/index.json                            races, fitted parameters, quadrature nodes
     data/eval.json                             test scores (from evaluate.py), shown in the report
     data/races/<year>-<circuit>.json           one file per race: lap-by-car tables
     CNAME, .nojekyll                           for GitHub Pages on the custom domain
 
-engine.js is a line-by-line port of model.py; test_pitwall.py checks the two agree on real
-races. Python stays the source of truth: fit.py and evaluate.py are unchanged.
+engine.js is a line-by-line port of model.py, and traffic.js of traffic.py; test_pitwall.py checks
+they agree on real races. Python stays the source of truth: fit.py and evaluate.py are unchanged.
 """
 from __future__ import annotations
 

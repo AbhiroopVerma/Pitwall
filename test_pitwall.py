@@ -83,7 +83,7 @@ def test_export_builds_a_static_site(tmp_path):
     import json
     from pitwall.export import build
     site = build(tmp_path / "site", verbose=False)
-    for name in ("index.html", "app.js", "engine.js", "style.css", "report.html", "report.js",
+    for name in ("index.html", "app.js", "engine.js", "traffic.js", "field-worker.js", "style.css", "report.html", "report.js",
                  "CNAME", ".nojekyll", "data/index.json", "data/eval.json"):
         assert (site / name).exists(), name
     index = json.loads((site / "data/index.json").read_text())
@@ -224,3 +224,45 @@ def test_max_jumped_blocks_a_stop():
     free, capped = FieldEngine(race, "LEC", P).decide(32), FieldEngine(race, "LEC", P, max_jumped=0).decide(32)
     assert free.call == "BOX THIS LAP" and free.rejoin.jumped_by > 0
     assert capped.call == "STAY OUT"
+
+
+JS_FIELD_RUNNER = """
+const fs = require("fs"), path = require("path");
+const [site, file, us, ...laps] = process.argv.slice(2);
+const E = require(path.resolve(site, "engine.js")), F = require(path.resolve(site, "traffic.js"));
+const idx = JSON.parse(fs.readFileSync(path.join(site, "data/index.json")));
+const race = new E.Race(JSON.parse(fs.readFileSync(path.join(site, "data/races", file))));
+const p = new E.Params(idx.params, idx.gh);
+console.log(JSON.stringify(laps.map((t) => F.decide(race, us, p, +t))));
+"""
+
+
+def test_browser_field_engine_matches_python(tmp_path):
+    """traffic.js (the dashboard's whole-field call) must agree with traffic.py."""
+    import json
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("Node.js not installed")
+    from pitwall.export import build, slug
+    from pitwall.run import RATIONAL
+    site = build(tmp_path / "site", domain=None, verbose=False)
+    runner = tmp_path / "run.js"
+    runner.write_text(JS_FIELD_RUNNER)
+    # Melbourne 50 needs numpy's exact rounding in the live stint norm
+    for year, name, us, laps in [(2025, "monza", "LEC", (10, 24, 32, 45)), (2026, "mel", "HAM", (12, 50)),
+                                 (2024, "hung", "HAM", (17, 38))]:
+        y, c = find_race(year, name)
+        js = json.loads(subprocess.check_output(["node", str(runner), str(site), slug(y, c) + ".json", us, *map(str, laps)]))
+        race = load_race(y, c)
+        for t, j in zip(laps, js):
+            d = FieldEngine(race, us, P).decide(t)
+            nash = FieldEngine(race, us, P, beta=RATIONAL).decide(t)
+            assert (d.call, d.why, d.max_train, d.position, d.laps) == (
+                j["call"], j["why"], j["max_train"], j["position"], j["laps"]), (name, t)
+            assert nash.call == j["nash"]["call"]
+            assert d.finish == pytest.approx(j["finish"], abs=1e-5)
+            assert [r[0] for r in d.rivals] == [r[0] for r in j["rivals"]]
+            if d.rejoin:
+                assert d.rejoin.jumped_by == pytest.approx(j["rejoin"]["jumped_by"], abs=1e-5)
+                assert d.rejoin.cost == pytest.approx(j["rejoin"]["cost"], abs=1e-5)

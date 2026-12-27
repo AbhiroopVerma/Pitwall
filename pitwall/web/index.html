@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PITWALL · live pit-cycle dashboard</title>
-  <meta name="description" content="Replay any F1 race from 2023-26 lap by lap and watch a 1v1 pit-stop engine make the call: undercut maths, rival stop odds, passing and traffic.">
+  <title>PITWALL · live pit-stop dashboard</title>
+  <meta name="description" content="Replay any F1 race from 2023-26 lap by lap and watch a pit-stop engine make the call, against one rival and against the whole field with traffic.">
   <meta name="theme-color" content="#070b18">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' x2='1'%3E%3Cstop offset='0' stop-color='%237cc4ff'/%3E%3Cstop offset='1' stop-color='%23ff6fa5'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='16' cy='16' r='12' fill='none' stroke='url(%23g)' stroke-width='5'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
@@ -15,7 +15,7 @@
   <header class="glass topbar">
     <div class="brand">
       <div class="logo">PIT<span>WALL</span></div>
-      <div class="tag">1v1 pit-cycle engine</div>
+      <div class="tag">pit-stop engine</div>
     </div>
     <nav class="tabs" aria-label="Pages">
       <a href="index.html" class="on" aria-current="page">Dashboard</a>
@@ -58,7 +58,7 @@
 
   <main class="grid" id="grid">
     <article class="glass card call" id="callcard">
-      <div class="label">Pit-wall call <span class="phase" id="phase">–</span></div>
+      <div class="label">Against <span id="calllabel">our rival</span> <span class="phase" id="phase">–</span></div>
       <div class="callword" id="callword">Load a race</div>
       <div class="callwhy" id="callwhy">Pick a race and two cars, then press play.</div>
       <div class="callstats">
@@ -91,6 +91,41 @@
         <dt>Passing here, equal tyres</dt><dd id="kpass">–</dd>
         <dt>Laps followed without passing</dt><dd id="kfollow">–</dd>
       </dl>
+    </article>
+
+    <article class="glass card call fcall" id="fcallcard">
+      <div class="label">Against the whole field <span class="phase" id="fpos">–</span></div>
+      <div class="callword" id="fcallword">–</div>
+      <div class="callwhy" id="fcallwhy">&nbsp;</div>
+      <div class="callstats">
+        <div><span>Finish if we box now</span><b id="fbox">–</b></div>
+        <div><span>Finish if we wait</span><b id="fwait">–</b></div>
+      </div>
+      <label class="limit">Never box if more than
+        <select id="limit"><option value="">no limit</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option></select>
+        cars would jump us</label>
+      <div class="hint" id="fnash">&nbsp;</div>
+    </article>
+
+    <article class="glass card road">
+      <div class="label">If we box now, where we come out</div>
+      <div class="plot" id="roadplot"></div>
+      <div class="roadstats">
+        <div><b id="rjump">–</b><span>cars jump us</span></div>
+        <div><b id="rcost">–</b><span>lost in traffic</span></div>
+        <div><b id="rtrain">–</b><span id="rtrainlabel">cars we could get stuck behind and still gain</span></div>
+      </div>
+    </article>
+
+    <article class="glass card chart finishchart">
+      <div class="label">Expected finishing place, lap by lap</div>
+      <div class="legend"><span class="sw box"></span>Box this lap <span class="sw stay"></span>Wait <span class="sw mark us"></span>our stop</div>
+      <div class="plot" id="finishplot"></div>
+    </article>
+
+    <article class="glass card frivals">
+      <div class="label">Cars we are really racing</div>
+      <div class="tablewrap"><table id="frivals"><thead><tr><th>Car</th><th>Boxes next lap</th><th>Jumps us if we box</th><th>We finish ahead</th></tr></thead><tbody></tbody></table></div>
     </article>
 
     <article class="glass card car" id="carus"></article>
@@ -140,6 +175,7 @@
   <div class="tooltip" id="tooltip" role="status"></div>
   <div class="loading" id="loading"><div class="spinner"></div><span id="loadmsg">Loading races…</span></div>
   <script src="engine.js"></script>
+  <script src="traffic.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

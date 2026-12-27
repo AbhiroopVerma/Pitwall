@@ -105,21 +105,24 @@ button.icon { width: 40px; height: 40px; padding: 0; display: grid; place-items:
 .grid { margin-top: 14px; display: grid; gap: 14px; grid-template-columns: repeat(12, minmax(0, 1fr));
   grid-template-areas:
     "call call call call call call gap gap gap uc uc uc"
+    "fcall fcall fcall fcall fcall road road road road road road road"
+    "fin fin fin fin fin fin fin friv friv friv friv friv"
     "us us us them them them opts opts opts opts opts opts"
     "win win win win win win win rival rival rival rival rival"
     "gapc gapc gapc gapc gapc gapc gapc field field field field field"
     "notes notes notes notes notes notes notes field field field field field"; }
+.fcall { grid-area: fcall !important; } .road { grid-area: road; } .finishchart { grid-area: fin; } .frivals { grid-area: friv; }
 .call { grid-area: call; } .gapcard { grid-area: gap; } .undercut { grid-area: uc; }
 #carus { grid-area: us; } #carthem { grid-area: them; } .options { grid-area: opts; }
 .winchart { grid-area: win; } .rivalchart { grid-area: rival; } .gapchart { grid-area: gapc; }
 .field { grid-area: field; } .notes { grid-area: notes; }
 @media (max-width: 1250px) {
   .grid { grid-template-columns: 1fr 1fr; grid-template-areas:
-    "call call" "gap uc" "us them" "opts opts" "win win" "rival rival" "gapc gapc" "notes field"; }
+    "call call" "gap uc" "fcall fcall" "road road" "fin fin" "friv friv" "us them" "opts opts" "win win" "rival rival" "gapc gapc" "notes field"; }
 }
 @media (max-width: 760px) {
   body { padding: 10px; }
-  .grid { grid-template-columns: 1fr; grid-template-areas: "call" "gap" "uc" "us" "them" "opts" "win" "rival" "gapc" "field" "notes"; }
+  .grid { grid-template-columns: 1fr; grid-template-areas: "call" "gap" "uc" "fcall" "road" "fin" "friv" "us" "them" "opts" "win" "rival" "gapc" "field" "notes"; }
 }
 
 .card { padding: 18px 20px; min-width: 0; }
@@ -149,6 +152,25 @@ button.icon { width: 40px; height: 40px; padding: 0; display: grid; place-items:
 .call.stay { --callglow: #00a6c8; }
 .call.stay .callword { color: #8fe3ff; }
 @keyframes throb { 50% { opacity: .72; } }
+
+.call.wait { --callglow: #33415e; }
+.call.wait .callword { color: var(--ink-3); }
+
+/* ---- whole field ---- */
+.fcall .callword { font-size: 40px; }
+.limit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; font-size: 13px; color: var(--ink-2); }
+.limit select { padding: 5px 28px 5px 10px; min-width: 0; color: var(--ink); }
+#fnash { margin-top: 12px; font-size: 13px; }
+.road .plot { height: 210px; margin-top: 10px; }
+.road .chip { fill: #171c30; stroke-width: 3; }
+.road text.code { fill: var(--ink); font-size: 12px; font-weight: 700; }
+.road text.zone { font-size: 11px; }
+.roadstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 12px; }
+.roadstats b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; }
+.roadstats span { color: var(--ink-2); font-size: 12px; }
+.frivals .tablewrap { max-height: 268px; }
+.frivals td:not(:first-child), .frivals th:not(:first-child) { text-align: right; }
+.frivals tr.high td:nth-child(3) { color: #ffd36b; font-weight: 700; }
 
 /* ---- undercut meter ---- */
 .meter { height: 10px; border-radius: 10px; background: rgba(255, 255, 255, .08); margin-top: 14px; overflow: hidden; }
@@ -322,3 +344,4 @@ ol.walk li, ol.flow li { margin: 8px 0; }
   .glossary { grid-template-columns: 1fr; gap: 2px; }
   .glossary dd { margin-bottom: 10px; }
 }
+@media (max-width: 480px) { table.nice th, table.nice td { padding: 8px 6px; font-size: 13px; overflow-wrap: anywhere; } }

@@ -15,7 +15,7 @@
   <header class="glass topbar">
     <div class="brand">
       <div class="logo">PIT<span>WALL</span></div>
-      <div class="tag">1v1 pit-cycle engine</div>
+      <div class="tag">pit-stop engine</div>
     </div>
     <nav class="tabs" aria-label="Pages">
       <a href="index.html">Dashboard</a>
@@ -40,6 +40,7 @@
         <li><a href="#passing">Step 7 · Passing</a></li>
         <li><a href="#unsure">Step 8 · Nothing is certain</a></li>
         <li><a href="#decide">Step 9 · Making the call</a></li>
+        <li><a href="#field">Bonus · The whole field</a></li>
         <li><a href="#example">A real race, start to finish</a></li>
         <li><a href="#tests">How we checked it</a></li>
         <li><a href="#fair">Playing fair</a></li>
@@ -68,7 +69,7 @@
         <h2>The question Pitwall answers</h2>
         <p>In a Formula 1 race, every car has to stop at least once to change tyres. That stop is called a
           <b>pit stop</b>. While a car is in the pits it loses about 20 seconds, so <em>when</em> you stop matters a lot.</p>
-        <p>Pitwall looks at just <b>two cars</b>: yours, and one rival you want to beat. Every lap it answers one question:</p>
+        <p>Pitwall starts with just <b>two cars</b>: yours, and one rival you want to beat. (A <a href="#field">bonus step</a> then takes on the whole field.) Every lap it answers one question:</p>
         <div class="bigq">"Should my car pit now, later, or wait for the rival to go first, so that I finish in front of them?"</div>
         <p>It gives an answer like <b>BOX THIS LAP</b> (box means pit), <b>PLAN: BOX ON LAP 23</b> or <b>STAY OUT</b>, along with the
           chance of finishing ahead for each choice.</p>
@@ -407,6 +408,47 @@
       </section>
 
       <!-- ============================================================ -->
+      <section class="glass card" id="field">
+        <div class="step">Bonus step</div>
+        <h2>Playing against everyone at once</h2>
+        <p>Steps 1–9 look at one rival. But a race has about 20 cars, and when you pit, a whole group can drive past. The
+          <b>"Against the whole field"</b> part of the dashboard handles that. It uses the same sums, for every pair of cars.</p>
+        <h3>1. Where do you come out?</h3>
+        <p>Pitwall moves every car forward to the moment you leave the pits. Some cars that were behind you will have gone past: those are
+          the cars that <b>jump you</b>. On races it had never seen, its count was off by only <b data-v="f_jump">0.74</b> cars on average.
+          Always guessing the average would be off by <b data-v="f_jump_const">2.36</b>.</p>
+        <h3>2. What does the queue cost?</h3>
+        <p>Then it looks at the cars up to 8 seconds ahead of where you come out, and works through them like a queue. You catch the
+          first one, lose a bit of time each lap until you pass it (Step 7) or it pits, then go after the next.</p>
+        <p>Here is how much time real cars lost over the 6 laps after they came out, compared with a clear road:</p>
+        <table class="nice compact" id="queue-table"><thead><tr><th>Cars within 8 s ahead</th><th>Time really lost</th><th>Stops</th></tr></thead><tbody></tbody></table>
+        <p>So coming out behind 1 or 2 cars is cheap, and coming out behind a big group is not.</p>
+        <h3>3. What are you trying to win?</h3>
+        <div class="formula">
+          <div class="f">expected finishing place = 1 + (chance car A beats you) + (chance car B beats you) + …</div>
+          <div class="why">If three cars each have a 50% chance of beating you, you expect to finish 1 + 0.5 + 0.5 + 0.5 = P2.5.
+            Pitwall works this out for pitting now and for every later lap, and picks the smallest.</div>
+        </div>
+        <h3>4. The others are thinking too</h3>
+        <p>Every rival also wants a good finishing place. What they do depends on what you do, and what you do depends on what they do. Pitwall goes round
+          and round, letting each car adjust to the others, until nobody changes their plan any more. That resting point is called a
+          <b>Nash equilibrium</b>.</p>
+        <div class="formula">
+          <div class="f">chance a rival pits on a lap = (chance from tyre age, Step 5) × (a boost if that lap gains them places)</div>
+          <div class="why">How big should the boost be? Pitwall tried many sizes on real races, and the best one was <b>almost zero</b>.
+            Real teams mostly pit when their tyres are old. They don't act like perfect chess players. So the main call uses that small
+            boost, and the dashboard also tells you what the call would be if every rival planned perfectly.</div>
+        </div>
+        <h3>Did it help?</h3>
+        <p>At <b data-v="f_n">2,159</b> match-ups from real pit stops in 2025–26, guessing who would finish ahead:</p>
+        <table class="nice compact" id="field-table"><thead><tr><th>Version</th><th>Score (lower is better)</th></tr></thead><tbody></tbody></table>
+        <p>The whole-field version guesses better. But be careful about <em>why</em>: with traffic switched off it scores slightly better still.
+          Traffic really does cost time, but it rarely decides who finishes ahead. The gain comes from the other changes, such as
+          counting the cost of a likely extra stop.</p>
+        <p><b>When the two calls disagree,</b> that isn't a mistake. One asks "will I beat this rival?" and the other asks "where will I finish?".</p>
+      </section>
+
+      <!-- ============================================================ -->
       <section class="glass card" id="example">
         <h2>A real race, start to finish</h2>
         <p class="small">This example is calculated live by the same engine as the dashboard. <a href="index.html#2025/Las Vegas/PIA/LEC/20">Open it in the dashboard →</a></p>
@@ -453,7 +495,8 @@
             doesn't change at all. If it changed, Pitwall would be peeking.</li>
           <li><b>The twin test.</b> The browser copy of Pitwall (JavaScript) is checked against the original (Python) on real races.
             On <b>373</b> laps from 8 races they made the <b>exact same call</b> every time, and their chances agreed to 7 decimal places.
-            The automatic version re-checks 3 of those races on every change.</li>
+            The whole-field part was checked the same way.
+            The automatic version re-checks some of those races on every change.</li>
         </ul>
         <p>Both tests run automatically every time the code changes, before the website is updated.</p>
       </section>
@@ -466,7 +509,7 @@
           <li><b>One pit cycle at a time.</b> A two-stop race is treated as two separate cycles.</li>
           <li><b>It doesn't predict crashes.</b> It only knows about a safety car once it's out.</li>
           <li><b>It doesn't know which tyres a car will fit next</b>, so it uses the average new-tyre gain.</li>
-          <li><b>Only two cars.</b> It's 1-versus-1. Other cars matter only as traffic.</li>
+          <li><b>The whole-field version picks one lap for your stop.</b> It can't plan "wait and see what they do", but it does start again from scratch every lap.</li>
           <li><b>Public data only.</b> A real team's sensors would measure tyre wear and pace much better.</li>
           <li><b>Replays, not live races.</b> Live timing during a race needs a paid OpenF1 account.</li>
         </ul>
@@ -487,8 +530,8 @@
           <li><b>Collect.</b> <code>openf1.py</code> downloads the timing for every race from OpenF1 into one file.</li>
           <li><b>Learn.</b> <code>fit.py</code> reads the 2023–24 races and measures every number in the table above.</li>
           <li><b>Test.</b> <code>evaluate.py</code> scores Pitwall on 2025–26 races it has never seen.</li>
-          <li><b>Decide.</b> <code>model.py</code> is the brain: Steps 1–9 on this page. <code>race.py</code> reads the race data, one lap at a time.</li>
-          <li><b>Copy for the web.</b> <code>engine.js</code> is the same brain in JavaScript, so it runs in your browser.</li>
+          <li><b>Decide.</b> <code>model.py</code> is the brain: Steps 1–9 on this page. <code>traffic.py</code> adds the whole field. <code>race.py</code> reads the race data, one lap at a time.</li>
+          <li><b>Copy for the web.</b> <code>engine.js</code> and <code>traffic.js</code> are the same brain in JavaScript, so it runs in your browser.</li>
           <li><b>Build the site.</b> <code>export.py</code> packs the pages, the brain and every race into a small website.</li>
           <li><b>Publish.</b> On every change, GitHub runs all the tests, rebuilds the site and puts it on
             <a href="https://pitwall.abhiroopverma.com">pitwall.abhiroopverma.com</a>.</li>

@@ -43,16 +43,19 @@ pace, scrub with the slider or the arrow keys, space to pause. Every lap it show
 - **Both cars:** tyre, stint length against the normal stint here, pace, the gain from a new set
 - **The rival's stop odds** for each coming lap, if we stay out and if we box (their cover)
 - **Charts** of P(ahead) and the gap so far, with both cars' real stops marked
+- **The whole field:** a second call with its expected finishing place, a picture of the road where
+  we would rejoin, the cars that would jump us, and an optional limit on them
 - **Running order** with tyres, the timeline of every call so far, and the race log
 
 The engine answers from laps up to the one shown, and the page draws nothing past it.
 
 **How it is hosted.** The dashboard is a static site, so there is no server. `pitwall/web/engine.js`
 is a line-by-line JavaScript port of `model.py`, which runs in the visitor's browser (a whole race in
-about 0.1 s). `python -m pitwall.export` writes the page, the engine, the fitted parameters and
+about 0.1 s). `traffic.js` is a port of `traffic.py`. It takes several seconds a race, so it runs in a
+background worker, the lap on screen first. `python -m pitwall.export` writes the page, the engine, the fitted parameters and
 every race as a small JSON file. On each push to `main`, the GitHub Actions workflow
-(`.github/workflows/pages.yml`) runs the tests, including one that checks `engine.js` makes the
-same calls as `model.py` on real races, then builds and publishes the site to GitHub Pages. Python
+(`.github/workflows/pages.yml`) runs the tests, including ones that check the JavaScript makes the
+same calls as the Python on real races, then builds and publishes the site to GitHub Pages. Python
 stays the source of truth: refit with `python -m pitwall.fit`, push, and the site updates.
 
 ## Run it
@@ -127,7 +130,7 @@ flip.
 ## Traffic and the whole field
 
 `pitwall/traffic.py` answers the same question against everybody at once. It keeps the pit-cycle
-maths above for every pair of cars. The 1v1 engine and the dashboard do not use it.
+maths above for every pair of cars. The 1v1 engine does not use it. The dashboard shows both calls.
 
 **The queue.** Project every car to the moment we rejoin. We clear the cars within 8 s ahead one
 at a time: run free until we reach one, lose the pace difference each lap until we pass it (the
@@ -238,7 +241,7 @@ What these do and do not show:
 | `pitwall/fit.py` | ~500 | Learns every parameter from 2023-24 |
 | `pitwall/evaluate.py` | ~360 | Scores each part on 2025-26 against baselines |
 | `pitwall/run.py` | ~190 | Replays a race in the terminal |
-| `pitwall/web/` | ~1.3k | The dashboard: page, styles, and `engine.js` (the engine, ported to JavaScript) |
+| `pitwall/web/` | ~1.3k | The dashboard: page, styles, and `engine.js` and `traffic.js` (the engines, ported to JavaScript) |
 | `pitwall/export.py` | ~110 | Builds the dashboard as a static site for GitHub Pages |
 | `pitwall/dashboard.py` | ~60 | Builds and previews the site locally |
 | `pitwall/openf1.py` | ~190 | Refetches the bundled data from OpenF1 |
