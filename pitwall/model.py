@@ -76,6 +76,13 @@ class Params:
     sigma_pace: float = 0.75 # error in the measured pace difference, s/lap: compounds per lap
     incident: float = 0.05   # share of cycles decided by something lap times cannot see
     sigma_base: float = 0.15 # error of the race-so-far pace difference over the next laps, s/lap
+    # traffic.py only: the 1v1 engine does not read these
+    rejoin_sd: float = 1.5     # error in where a car rejoins, s
+    traffic_price: float = 1.0 # seconds really lost per second the queue model predicts
+    again_beta: list = field(default_factory=lambda: [-10.7, 10.75])  # P(another stop) on laps left / longest stint
+    again_cost: float = 1.0    # share of a pit loss that extra stop costs
+    nash_beta: float = 0.0     # how strongly rivals play for places (0 = the fitted hazard alone)
+    nash_gamma: float = 0.9    # discount per lap on places gained by stopping later
     fitted_on: str = "defaults"
 
     # -- lookups ---------------------------------------------------------------------

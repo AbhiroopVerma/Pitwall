@@ -5,6 +5,13 @@
     python -m pitwall.run 2025 monza LEC NOR --lap 20        # full breakdown of one call
     python -m pitwall.run 2025 monza LEC NOR --from 15 --to 30
 
+Leave out the rival to play the whole field, with traffic (traffic.py):
+
+    python -m pitwall.run 2025 monza LEC                     # every lap
+    python -m pitwall.run 2025 monza LEC --lap 32            # full breakdown of one call
+    python -m pitwall.run 2025 monza LEC --max-jumped 4      # never box if more cars jump us
+    python -m pitwall.run 2025 monza LEC --beta 5            # rivals who optimise much harder
+
 Each call uses only laps up to that point. The cars then do what they really did, so the
 right-hand column shows the real stops next to the calls.
 """
@@ -15,6 +22,9 @@ import sys
 
 from .model import Engine, Params, explain
 from .race import find_race, is_dry, list_races, load_race
+from .traffic import MAX_TRAIN, FieldEngine, explain_field
+
+RATIONAL = 5.0  # beta of the near-Nash rivals shown beside the fitted ones
 
 
 def _tyre(c) -> str:
@@ -93,12 +103,55 @@ def replay(year: int, circuit: str, us: str, them: str, start: int = 2, stop: in
     return decisions
 
 
+def show_field_lap(d, nash) -> None:
+    print(f"\nLAP {d.lap}/{d.laps_total}  {d.us.code} vs the field")
+    for line in explain_field(d):
+        print("  " + line)
+    print(f"\n  {'RACING':8s}{'P(BOXES NEXT LAP)':>18s}{'P(WE FINISH AHEAD)':>20s}")
+    for car, boxes, beat in d.rivals:
+        print(f"  {car:8s}{boxes:>18.0%}{beat:>20.0%}")
+    print(f"\n  CALL: {d.call} ({d.why})")
+    print(f"  If every rival played near-Nash: {nash.call} ({nash.why})")
+
+
+def replay_field(race, us: str, engine: FieldEngine, nash: FieldEngine, start: int, stop: int | None) -> list:
+    print(f"{race.year} {race.circuit}: {us} against the field, {race.laps_total} laps.\n"
+          "JUMP: cars expected to jump us if we box now. QUEUE: cars within 8 s ahead where we rejoin, "
+          "and what they cost.\nTRAIN: the longest train boxing now is worth rejoining behind "
+          "(- = not worth it in clear air).\nBOX, WAIT: expected finishing position. "
+          "NASH: the call if every rival optimised hard.")
+    if not is_dry(race.year, race.circuit):
+        print("WARNING: wet running in this race; the models cover dry running only.")
+    print(f"{'LAP':>4} {'POS':>4} {'JUMP':>5} {'QUEUE':>10} {'TRAIN':>5} {'BOX':>5} {'WAIT':>5}  "
+          f"{'CALL':16s} {'NASH':16s} REAL")
+    out = []
+    for t in range(start, (stop or race.laps_total - 1) + 1):
+        d = engine.decide(t)
+        ev = _events(race, us, us, t + 1).replace(f"{us} BOXED, {us} BOXED", f"{us} BOXED")
+        if d is None:
+            continue
+        out.append(d)
+        j = f"{d.rejoin.jumped_by:.1f}" if d.rejoin else "-"
+        q = f"{len(d.rejoin.queue)} / {d.rejoin.cost:.1f}s" if d.rejoin else "-"
+        m = "-" if d.max_train is None else f"{d.max_train}{'+' if d.max_train == MAX_TRAIN else ''}"
+        box = f"{d.box_finish:.1f}" if d.box_finish is not None else "-"
+        print(f"{t:>4} {'P' + str(d.position):>4} {j:>5} {q:>10} {m:>5} {box:>5} {d.stay_finish:>5.1f}  "
+              f"{d.call:16s} {nash.decide(t).call:16s} {ev}")
+    T = race.laps_total
+    last = race.last_lap(us, T)
+    print(f"\nReal result: {us} P{race.order(last).index(us) + 1} on lap {last}, stopped {race.stop_laps(us, T)}.")
+    return out
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Replay a real race through the pit-cycle engine")
     ap.add_argument("year", nargs="?", type=int)
     ap.add_argument("circuit", nargs="?", help="prefix is enough: monza, spa, yas")
     ap.add_argument("us", nargs="?", help="our car, e.g. LEC")
-    ap.add_argument("them", nargs="?", help="rival, e.g. NOR")
+    ap.add_argument("them", nargs="?", help="rival, e.g. NOR; leave out to play the whole field")
+    ap.add_argument("--beta", type=float, help="field only: how hard rivals optimise (default: fitted)")
+    ap.add_argument("--gamma", type=float, help="field only: rivals' discount per lap ahead")
+    ap.add_argument("--max-jumped", type=float, help="field only: never box if more cars than this would jump us")
     ap.add_argument("--lap", type=int, help="full breakdown of the call made at the end of this lap")
     ap.add_argument("--from", dest="start", type=int, default=2)
     ap.add_argument("--to", dest="stop", type=int)
@@ -108,13 +161,25 @@ def main(argv: list[str] | None = None) -> None:
         for y, c in list_races():
             print(y, c, "" if is_dry(y, c) else "(wet)")
         return
-    if not (a.circuit and a.us and a.them):
-        ap.error("give YEAR CIRCUIT US THEM, e.g. 2025 monza LEC NOR")
+    if not (a.circuit and a.us):
+        ap.error("give YEAR CIRCUIT US [THEM], e.g. 2025 monza LEC NOR")
     year, circuit = find_race(a.year, a.circuit)
     race = load_race(year, circuit)
-    for car in (a.us.upper(), a.them.upper()):
+    for car in filter(None, (a.us.upper(), (a.them or "").upper())):
         if car not in race.cars:
             sys.exit(f"{car} not in {year} {circuit}. Cars: {' '.join(sorted(race.cars))}")
+    if a.them is None:
+        us = a.us.upper()
+        engine = FieldEngine(race, us, beta=a.beta, gamma=a.gamma, max_jumped=a.max_jumped)
+        nash = FieldEngine(race, us, beta=RATIONAL, gamma=a.gamma, max_jumped=a.max_jumped)
+        if a.lap is None:
+            replay_field(race, us, engine, nash, a.start, a.stop)
+            return
+        d = engine.decide(a.lap)
+        if d is None:
+            sys.exit(f"no call at lap {a.lap}: not enough clean laps yet, or race over")
+        show_field_lap(d, nash.decide(a.lap))
+        return
     if a.lap is not None:
         d = Engine(race, a.us.upper(), a.them.upper()).decide(a.lap)
         if d is None:

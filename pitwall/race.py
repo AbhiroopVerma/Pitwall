@@ -71,6 +71,12 @@ class Race:
 
     def clean(self, car: str, t: int) -> pd.Series:
         """Fuel-corrected times of racing laps up to t (no lap 1, pit laps or neutral laps)."""
+        cache = self.__dict__.setdefault("_clean_cache", {})
+        if (car, t) not in cache:
+            cache[car, t] = self._clean(car, t)
+        return cache[car, t]
+
+    def _clean(self, car: str, t: int) -> pd.Series:
         if not hasattr(self, "_ok"):
             ok = ~self.pit_in & ~self.pit_out & self.y.notna()
             ok = ok & ~np.repeat(self.neutral.values[:, None], ok.shape[1], 1)
