@@ -50,8 +50,8 @@ After your first stop that differs from the real one, `web/drive.js` simulates o
 our real pace, corrected for tyre age, plus the pit loss, time stuck behind cars and safety cars. The
 other cars keep their real laps, except rivals that would have changed their stop because of ours
 (see "Rivals answer us" below). Tyre compound does not change our pace, and laps
-beyond a normal stint are a guess. Dry races only: wet ones can be watched, without calls. Made to simulate 401 real 2025-26 drives from the
-first stop on, with the real stop laps, it finished a median 0.7 s from the truth, 80% of them between
+beyond a normal stint are a guess. Dry races only: wet ones can be watched, without calls. Made to simulate 415 real 2025-26 drives from the
+first stop on, with the real stop laps, it finished a median 0.6 s from the truth, 80% of them between
 -6 and +9 s (this reuses the car's real pace, so it checks the simulation, not a prediction).
 Places are as cars crossed the line, before penalties, and special rules such as Monaco 2025's two stops are not modelled.
 
