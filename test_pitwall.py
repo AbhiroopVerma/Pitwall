@@ -311,3 +311,64 @@ def test_logged_stops_rewrite_only_our_own_race(tmp_path):
         assert first + 4 in r["stops"] and r["tyre"] == ["HARD", 3]
         assert r["call"] != "BOX THIS LAP"                    # we just did
         assert abs(r["missed"]) < 10, (name, r["missed"])
+
+
+JS_SIM_RUNNER = """
+const fs = require("fs"), path = require("path"), site = process.argv[2];
+const E = require(path.resolve(site, "engine.js")), D = require(path.resolve(site, "drive.js")), S = require(path.resolve(site, "simcore.js"));
+const idx = JSON.parse(fs.readFileSync(path.join(site, "data/index.json"))), p = new E.Params(idx.params, idx.gh);
+const read = (dir, f) => JSON.parse(fs.readFileSync(path.join(site, "data", dir, f))), out = {};
+for (const [file, us] of [["2025-las-vegas.json", "PIA"], ["2025-monte-carlo.json", "NOR"], ["2026-madring.json", "LEC"], ["2023-jeddah.json", "PER"]]) {
+  const race = new E.Race(S.trim(read("races", file))), sim = read("sim", file), R = new S.Replay(race, sim), T = race.laps_total;
+  const winner = R.order(R.t1 + 5)[0];
+  let offLine = 0, back = 0, inverse = 0;
+  for (const c of R.codes) {
+    race.laps.forEach((l, i) => { // a car in the pits crosses the line somewhere inside its visit
+      const t = race.line[c][i];
+      if (t != null && !R.paths[c].visit(t)) offLine = Math.max(offLine, Math.abs(R.paths[c].progress(t) - l));
+    });
+    let last = -1;
+    for (let t = R.t0; t < R.paths[c].end; t += 7) {
+      const q = R.paths[c].progress(t); if (q < last) back++; last = q;
+      const v = R.paths[c].visit(t);
+      if (!v && q > 0) inverse = Math.max(inverse, Math.abs(R.paths[c].timeAt(q) - t));
+    }
+  }
+  const lap = 12, mine = new S.Replay(D.drive(race, us, new Map([[lap, "HARD"]]), p).race, sim, race), v = mine.stops.find((q) => q.car === us && q.lap === lap);
+  const t = R.paths[us].timeAt(20.4), kept = new S.Replay(D.drive(race, us, new Map([...D.realStops(race, us).filter((l) => l < 21).map((l) => [l, race.at("compound", l + 1, us)]), [21, "HARD"]]), p).race, sim, race, { car: us, t, path: R.paths[us] });
+  out[file] = { winner: winner.status, still: Math.abs(kept.paths[us].progress(t) - 20.4), offLine, back, inverse, order: R.order(R.t1 + 5).filter((r) => race.has(r.car, T)).map((r) => r.car), want: race.order(T),
+    stops: R.stops.filter((q) => q.kind === "stop").map((q) => [q.lane, q.still]), others: Object.keys(mine.simulatedFrom),
+    trial: [v.simulated, v.lane > 10, mine.paths[us].progress(v.enter - 20) > lap - 1] };
+}
+console.log(JSON.stringify(out));
+"""
+
+
+def test_track_replay_keeps_the_recorded_times(tmp_path):
+    """simcore.js: cars cross the line when they really did, never go backwards, and finish in the real order."""
+    import json
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("Node.js not installed")
+    from pitwall.export import build
+    site = build(tmp_path / "site", domain=None, verbose=False)
+    (tmp_path / "run.js").write_text(JS_SIM_RUNNER)
+    out = json.loads(subprocess.check_output(["node", str(tmp_path / "run.js"), str(site)]))
+    for name, r in out.items():
+        assert r["offLine"] < 0.01 and r["back"] == 0 and r["inverse"] < 0.05, name
+        assert r["order"] == r["want"] and r["winner"] == "finished", name
+        assert r["still"] < 1e-6, name  # trying a stop does not move our car
+        assert r["stops"] and all(0 < still < lane for lane, still in r["stops"]), name
+        assert len(r["others"]) == 1 and all(r["trial"]), name
+
+
+def test_every_race_has_track_data():
+    from pitwall.export import sim_json
+    from pitwall.race import list_races
+    for year, circuit in list_races():
+        d = sim_json(year, circuit)
+        t = d["track"]
+        assert d["lights"] and d["pits"] and len(d["grid"]) >= 19, (year, circuit)
+        assert len(t["x"]) == len(t["y"]) == len(t["v"]) and 0 < t["sectors"][0] < t["sectors"][1] < 1
+        assert t["pit"]["enter"] > 0.85 and 0 < t["pit"]["exit"] < 0.15

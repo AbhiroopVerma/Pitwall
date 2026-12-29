@@ -10,6 +10,8 @@ Output:
     traffic.js, field-worker.js                the whole-field engine, run in a background worker
     drive.js                                   our own race when we log different stops
     report.html, report.js                     the Report tab: the plain-words manual
+    simulation.html, .js, .css, simcore.js     the Track tab: the race on the circuit, second by second
+    data/sim/<year>-<circuit>.json             its circuit shape, sector times and pit visits
     data/index.json                            races, fitted parameters, quadrature nodes
     data/eval.json                             test scores (from evaluate.py), shown in the report
     data/races/<year>-<circuit>.json           one file per race: lap-by-car tables
@@ -25,12 +27,14 @@ import json
 import math
 import re
 import shutil
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 from .model import Params
-from .race import is_dry, list_races, load_race
+from .race import all_laps, is_dry, list_races, load_race
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
@@ -70,11 +74,40 @@ def race_json(year: int, circuit: str) -> dict:
     return out
 
 
+@lru_cache(maxsize=1)
+def _sim_assets() -> tuple[dict, dict, pd.DataFrame, dict]:
+    read = lambda name: json.loads((ROOT / "assets" / name).read_text())
+    timing = pd.read_csv(ROOT / "assets" / "sim_timing.csv.gz")
+    return (read("sim_tracks.json"), read("sim_pits.json"),
+            {k: g.set_index(["acronym", "lap"]) for k, g in timing.groupby(["year", "circuit"])}, read("openf1_neutral.json"))
+
+
+def sim_json(year: int, circuit: str) -> dict:
+    """What the Track tab needs on top of race_json: the circuit, sector times, pit-lane times,
+    the grid, team colours, and when safety cars and red flags started and ended (see simdata.py)."""
+    tracks, pits, timing, neutral = _sim_assets()
+    r, key, t = load_race(year, circuit), f"{year}|{circuit}", timing[year, circuit]
+    laps = [int(l) for l in r.line.index]
+    col = lambda car, name: [_num(v) for v in t[name].reindex([(car, l) for l in laps]).tolist()]
+    rows = all_laps().query("year == @year and circuit == @circuit")
+    one, two = (rows[rows["lap"] == n].set_index("acronym") for n in (1, 2))
+    # after a red flag on lap 1 the feed stamps that lap with the restart: work back from lap 2
+    late = [c for c in one.index if c in two.index and one["start"][c] > two["start"][c]]
+    lights = pd.Series([one["start"].drop(late).min(), (two["start"] - one["time"]).reindex(late).median()]).min()
+    red = min((a for a, _, kind in neutral.get(key, []) if kind == "RED"), default=math.inf)
+    if red < lights:  # lap 1 is stamped with the restart (Monaco 2024): the start was some 40 s before the red flag
+        lights = red - 40
+    return {"track": tracks[circuit], "lights": _num(lights) or pits[key].get("start"),
+            "line1": {c: _num(two["start"][c]) for c in late}, "neutral": neutral.get(key, []), **pits[key],
+            "s1": {c: col(c, "s1") for c in r.cars}, "s3": {c: col(c, "s3") for c in r.cars}}
+
+
 def build(out: Path, domain: str | None = DOMAIN, verbose: bool = True) -> Path:
     out = Path(out)
     if out.exists():
         shutil.rmtree(out)
     (out / "data" / "races").mkdir(parents=True)
+    (out / "data" / "sim").mkdir()
     for f in WEB.iterdir():
         if f.is_file():
             shutil.copy2(f, out / f.name)
@@ -85,6 +118,8 @@ def build(out: Path, domain: str | None = DOMAIN, verbose: bool = True) -> Path:
         s = slug(year, circuit)
         (out / "data" / "races" / f"{s}.json").write_text(
             json.dumps(race_json(year, circuit), separators=(",", ":")))
+        (out / "data" / "sim" / f"{s}.json").write_text(
+            json.dumps(sim_json(year, circuit), separators=(",", ":")))
         races.append({"year": year, "circuit": circuit, "dry": is_dry(year, circuit), "file": f"{s}.json"})
     from dataclasses import asdict
     index = {"races": races, "params": asdict(p),
