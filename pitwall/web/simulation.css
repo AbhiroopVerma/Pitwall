@@ -1,0 +1,95 @@
+/* The Track tab only. Colours, type and glass come from style.css. */
+.trackpage { min-height: 100vh; display: flex; flex-direction: column; }
+.pickers { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; align-items: center; }
+.pickers .ourcar { color: var(--ink-2); font-size: 14px; margin-left: 8px; }
+.pickers .ourcar select { color: var(--ink); margin-left: 4px; }
+
+.sim { display: grid; gap: 10px; padding: 0 24px; flex: 1;
+  grid-template: "tower map side" minmax(400px, calc(100vh - 384px)) "tower pits pits" 208px "deck deck deck" auto / 224px minmax(0, 1fr) 312px; }
+.tower { grid-area: tower; } .map { grid-area: map; } .side { grid-area: side; } .pits { grid-area: pits; } .deck { grid-area: deck; }
+.map, .pits { position: relative; overflow: hidden; }
+.map canvas, .pits canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.map canvas { touch-action: manipulation; }
+.side { display: grid; gap: 10px; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+
+/* running order */
+.tower { padding: 12px 0 8px; display: flex; flex-direction: column; min-height: 0; }
+.towerhead { display: flex; justify-content: space-between; align-items: center; padding: 0 14px 10px; color: var(--ink-2); font-size: 15px; min-height: 42px; }
+.towerhead b { color: var(--ink); font-size: 24px; font-weight: 600; font-stretch: 112%; font-variant-numeric: tabular-nums; }
+.flag { background: var(--caution); color: #1a1500; font-weight: 600; font-size: 13px; padding: 2px 8px; border-radius: 3px; }
+.flag.red { background: #e0302a; color: #fff; }
+.rows { position: relative; flex: 1; min-height: 440px; }
+.row { position: absolute; left: 0; right: 0; top: 0; display: grid; grid-template-columns: 22px 4px 40px 1fr 44px; gap: 8px; align-items: center;
+  padding: 0 12px; height: calc(100% / var(--n)); text-align: left; background: none; border: 0; border-radius: 0; font-size: 14px; font-variant-numeric: tabular-nums;
+  transform: translateY(calc(var(--i) * 100%)); transition: transform .45s cubic-bezier(.3, .8, .3, 1); }
+.row:hover { background: rgba(233, 245, 243, .09); }
+.row .p { color: var(--ink-2); text-align: right; } .row .c { width: 4px; height: 62%; border-radius: 1px; background: var(--team); }
+.row .n { font-weight: 600; } .row .g { text-align: right; color: var(--ink-2); white-space: nowrap; }
+.row .t { display: flex; align-items: center; gap: 5px; color: var(--ink-2); font-size: 13px; }
+.row em { font-style: normal; } .row .t i { width: 11px; height: 11px; border-radius: 50%; border: 3px solid var(--tc, #7a8685); }
+.row.us { background: rgba(20, 201, 176, .2); } .row.us .n { color: #7cf0df; }
+.row.pit .g { color: var(--box); font-weight: 600; } .row.out { opacity: .45; }
+
+/* controls on glass */
+.seg { display: flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: none; color: var(--ink-2); padding: 7px 12px; font-size: 14px; }
+.seg button:hover { background: rgba(233, 245, 243, .1); }
+.seg button.on { background: var(--ink); color: var(--base); font-weight: 600; }
+.cam { position: absolute; bottom: 12px; right: 12px; background: rgba(8, 12, 13, .6); }
+.key { position: absolute; left: 14px; bottom: 18px; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--ink-2); pointer-events: none; }
+.key span { display: inline-flex; align-items: center; gap: 7px; }
+.k { width: 18px; height: 5px; border-radius: 3px; display: inline-block; }
+.k.train { background: var(--caution); }
+.k.ghost, .k.real { height: 10px; border: 1.5px dashed var(--box); } .k.real { border: 1.5px solid var(--ink-2); }
+
+/* our stop */
+.side h2 { font-size: 15px; font-weight: 600; }
+.card.boxnow { padding: 14px 16px; }
+.out { font-size: 22px; font-weight: 600; line-height: 1.2; margin-top: 4px; min-height: 53px; }
+.gaps { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0 12px; }
+.gaps span { display: block; font-size: 13px; color: var(--ink-2); } .gaps b { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.gaps b.tight { color: var(--caution); }
+.try { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fit { border: 0; padding: 0; margin: 0; display: flex; gap: 6px; flex-basis: 100%; }
+.fit input { position: absolute; opacity: 0; } .fit label { cursor: pointer; } .fit .tyre { width: 30px; height: 30px; font-size: 12px; opacity: .5; }
+.fit input:checked + .tyre { opacity: 1; outline: 2px solid var(--ink); outline-offset: 2px; } .fit input:focus-visible + .tyre { outline: 2px solid var(--stay); outline-offset: 2px; }
+.fit { gap: 10px; padding: 3px 3px 5px; }
+.boxbtn { background: var(--box); border-color: transparent; color: #1c0a00; font-weight: 700; } .boxbtn:hover { background: #ff8440; }
+.try button { padding: 8px 12px; font-size: 14px; }
+#reset { font-size: 14px; }
+
+/* pit stops */
+.card.stops { padding: 14px 0 0; display: flex; flex-direction: column; min-height: 0; } .stops h2 { padding: 0 16px 8px; }
+.stoplist { overflow: auto; flex: 1; min-height: 0; scrollbar-width: thin; }
+.stop { display: grid; grid-template-columns: 4px 1fr auto; gap: 2px 10px; width: 100%; text-align: left; border: 0; border-top: 1px solid var(--grid); border-radius: 0; background: none; padding: 8px 16px 8px 12px; font-size: 13px; }
+.stop:hover { background: rgba(233, 245, 243, .08); }
+.stop .c { grid-row: span 2; background: var(--team); border-radius: 1px; }
+.stop .who { font-size: 15px; display: flex; align-items: center; gap: 7px; } .stop .who small { color: var(--ink-2); font-size: 13px; }
+.stop .who i { width: 11px; height: 11px; border-radius: 50%; border: 3px solid var(--tc, #7a8685); }
+.stop .s { font-size: 15px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.stop .d { color: var(--ink-2); } .stop .l { color: var(--ink-2); text-align: right; font-variant-numeric: tabular-nums; }
+.stop.live { background: rgba(255, 107, 26, .16); } .stop.live .s { color: var(--box); }
+.stop.us .who b { color: #7cf0df; }
+.none { color: var(--ink-2); padding: 6px 16px; font-size: 14px; }
+
+/* playback */
+.deck { display: flex; align-items: center; gap: 14px; padding: 10px 14px; }
+.play { width: 44px; height: 44px; padding: 0; font-size: 16px; background: var(--ink); color: var(--base); flex: none; } .play:hover { background: #fff; }
+.line { flex: 1; min-width: 160px; position: relative; height: 40px; }
+.line canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.line input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.line:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 3px; }
+.slow { font-size: 14px; color: var(--ink-2); display: flex; gap: 7px; align-items: center; cursor: pointer; } .slow input { accent-color: var(--ink); }
+.foot { max-width: 120ch; margin: 0 auto; } .foot a { color: var(--ink); }
+
+@media (max-width: 1080px) {
+  .sim { grid-template: "map map" 52vh "pits pits" 208px "deck deck" auto "tower side" auto / 224px minmax(0, 1fr); }
+  .deck { flex-wrap: wrap; } .line { order: 9; flex-basis: 100%; }
+  .stoplist { max-height: 360px; }
+}
+@media (max-width: 640px) {
+  .sim { padding: 0 10px; grid-template: "map" 46vh "pits" 208px "deck" auto "side" auto "tower" auto / minmax(0, 1fr); }
+  .pickers { margin-left: 0; } .cam { bottom: 8px; right: 8px; }
+  .key { font-size: 12px; left: 10px; bottom: 54px; }
+}
+@media (prefers-reduced-motion: reduce) { .row { transition: none; } }

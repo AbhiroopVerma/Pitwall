@@ -59,6 +59,24 @@ first stop on, with the real stop laps, it finished a median 0.7 s from the trut
 
 The engine answers from laps up to the one shown, and the page draws nothing past it.
 
+### Track
+
+The **Track** tab plays the same races on the real circuit, second by second. Every car moves round the
+track; a close-up of the pit straight shows who is in the lane, a running clock for each stop, and the
+traffic going past; and each stop is listed with its time, the places it cost and who the car came out
+behind. An orange outline shows where our car would be after a stop made now. **Box this lap** and
+**Skip the next stop** try another strategy (dry races, using `drive.js`), and the real car stays on the
+map as an outline to race against.
+
+What is recorded and what is worked out: line crossings, sector times and time in the pit lane are
+recorded. Time stationary is recorded for most stops since 2025 and estimated from the lane time
+otherwise (shown as "about"). Between recorded moments `web/simcore.js` moves a car at the circuit's
+usual speeds, scaled to arrive on time. Against real GPS (one car, Abu Dhabi 2025, 19,098 samples) the
+position is a median 5 m off, 90% within 15 m. The orange outline gives the right place at the pit exit for
+60% of 772 green-flag stops in 2025-26 and is within one place for 86%. Pit lanes are traced from the GPS of three
+cars per circuit; which garage each team uses is not known, so they are in alphabetical order.
+`python -m pitwall.simdata` rebuilds this data from public sources.
+
 **How it is hosted.** The dashboard is a static site, so there is no server. `pitwall/web/engine.js`
 is a line-by-line JavaScript port of `model.py`, which runs in the visitor's browser (a whole race in
 about 0.1 s). `traffic.js` is a port of `traffic.py`. It takes several seconds a race, so it runs in a

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pitwall: track</title>
+  <meta name="description" content="Watch any F1 race from 2023-26 move round the real circuit, second by second: who pits, how long they stand still, and the traffic they come back out into.">
+  <meta name="theme-color" content="#0b1012">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23101618'/%3E%3Crect x='5' y='5' width='22' height='10' fill='%23ff6b1a'/%3E%3Crect x='5' y='18' width='10' height='9' fill='%23f3f6f4'/%3E%3Crect x='17' y='18' width='10' height='9' fill='%23f3f6f4'/%3E%3C/svg%3E">
+  <link rel="preload" href="saira.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="simulation.css">
+</head>
+<body class="trackpage">
+  <div class="bg" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <a class="logo" href="index.html">Pitwall</a>
+    <nav class="tabs" aria-label="Pages">
+      <a href="index.html">Pit wall</a>
+      <a href="simulation.html" class="on" aria-current="page">Track</a>
+      <a href="report.html">Report</a>
+    </nav>
+    <div class="pickers">
+      <label><span class="sr">Season</span><select id="year"></select></label>
+      <label><span class="sr">Race</span><select id="circuit"></select></label>
+      <label class="ourcar">Our car <select id="us"></select></label>
+    </div>
+  </header>
+
+  <main class="sim">
+    <aside class="glass tower" aria-label="Running order">
+      <div class="towerhead"><span>Lap <b id="lapnow">–</b> of <span id="laptotal">–</span></span><span class="flag" id="flag" hidden></span></div>
+      <div class="rows" id="tower"></div>
+    </aside>
+
+    <section class="glass map" aria-label="Track map">
+      <canvas id="map" role="img" aria-label="Every car's place on the circuit"></canvas>
+      <div class="seg cam" role="group" aria-label="Camera">
+        <button type="button" data-cam="whole" class="on" aria-pressed="true">Whole track</button>
+        <button type="button" data-cam="follow" aria-pressed="false">Follow our car</button>
+      </div>
+      <div class="key">
+        <span><i class="k train"></i>within 1s of the car ahead</span>
+        <span id="ghostkey"><i class="k ghost"></i>where we'd be after a stop</span>
+        <span id="realkey" hidden><i class="k real"></i>the real car</span>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="glass card boxnow" aria-label="Our stop">
+        <h2 id="boxhead">If we box now</h2>
+        <p class="out" id="boxout">–</p>
+        <div class="gaps"><div><span id="aheadname">Car ahead</span><b id="aheadgap">–</b></div><div><span id="behindname">Car behind</span><b id="behindgap">–</b></div></div>
+        <div class="try" id="try">
+          <fieldset class="fit" id="tyre"><legend class="sr">Tyres to fit</legend>
+            <label title="Soft"><input type="radio" name="tyre" value="SOFT" aria-label="Soft"><span class="tyre sm S">S</span></label>
+            <label title="Medium"><input type="radio" name="tyre" value="MEDIUM" aria-label="Medium"><span class="tyre sm M">M</span></label>
+            <label title="Hard"><input type="radio" name="tyre" value="HARD" aria-label="Hard"><span class="tyre sm H">H</span></label>
+          </fieldset>
+          <button type="button" class="boxbtn" id="boxbtn">Box this lap</button>
+          <button type="button" id="staybtn">Skip the next stop</button>
+        </div>
+        <p class="hint" id="trynote"></p>
+        <button type="button" class="link" id="reset" hidden>Back to the real race</button>
+      </section>
+      <section class="glass card stops" aria-label="Pit stops">
+        <h2>Pit stops</h2>
+        <div class="stoplist" id="stops"></div>
+      </section>
+    </aside>
+
+    <section class="glass pits" aria-label="Pit lane close-up">
+      <canvas id="pits" role="img" aria-label="Cars passing the pits and cars in the pit lane"></canvas>
+    </section>
+
+    <section class="glass deck" aria-label="Playback">
+      <button type="button" class="play" id="play" aria-label="Play">▶</button>
+      <div class="seg" id="speed" role="group" aria-label="Speed">
+        <button type="button" data-x="1" title="Real time">1×</button><button type="button" data-x="5">5×</button><button type="button" data-x="20">20×</button><button type="button" data-x="60">60×</button>
+      </div>
+      <div class="line"><canvas id="line" aria-hidden="true"></canvas><input type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="Race time"></div>
+      <button type="button" id="next">Next stop</button>
+      <label class="slow"><input type="checkbox" id="slow" checked> Real time for our stops</label>
+    </section>
+  </main>
+
+  <p class="foot" id="foot">Recorded: every time over the line, sector times, time in the pit lane. Worked out: where each car is between those moments, to within about 15 m nine times out of ten (checked against GPS for one car, in one race). Which garage a team uses, and car sizes, are for show. Data from <a href="https://openf1.org">OpenF1</a>, <a href="https://github.com/TracingInsights">TracingInsights</a> and <a href="https://github.com/jolpica/jolpica-f1">Jolpica</a>; circuit outlines by <a href="https://github.com/bacinger/f1-circuits">bacinger/f1-circuits</a>. Not connected with Formula 1.</p>
+  <div class="tooltip" id="tip"></div>
+  <div class="loading" id="loading">Loading the race</div>
+
+  <script src="engine.js"></script>
+  <script src="drive.js"></script>
+  <script src="simcore.js"></script>
+  <script src="simulation.js"></script>
+</body>
+</html>
