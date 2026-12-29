@@ -3,106 +3,116 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PITWALL · live pit-stop dashboard</title>
-  <meta name="description" content="A pit-stop call every lap, with traffic. Log whether you boxed or stayed out and the advice follows, on any dry F1 race from 2023-26.">
-  <meta name="theme-color" content="#070b18">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' x2='1'%3E%3Cstop offset='0' stop-color='%237cc4ff'/%3E%3Cstop offset='1' stop-color='%23ff6fa5'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='16' cy='16' r='12' fill='none' stroke='url(%23g)' stroke-width='5'/%3E%3C/svg%3E">
+  <title>Pitwall: when to box, lap by lap</title>
+  <meta name="description" content="A pit wall for one F1 car. It tells you when to box, shows where you would come out, and holds the race while you decide. Any dry race from 2023-26.">
+  <meta name="theme-color" content="#0b1012">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23101618'/%3E%3Crect x='5' y='5' width='22' height='10' fill='%23ff6b1a'/%3E%3Crect x='5' y='18' width='10' height='9' fill='%23f3f6f4'/%3E%3Crect x='17' y='18' width='10' height='9' fill='%23f3f6f4'/%3E%3C/svg%3E">
+  <link rel="preload" href="saira.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="dashboard.css">
 </head>
-<body>
-  <div class="bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
+<body class="cockpit">
+  <div class="bg" aria-hidden="true"></div>
 
-  <header class="glass topbar">
-    <div class="brand">
-      <div class="logo">PIT<span>WALL</span></div>
-      <div class="tag">pit-stop engine</div>
-    </div>
+  <header class="topbar">
+    <a class="logo" href="index.html">Pitwall</a>
     <nav class="tabs" aria-label="Pages">
-      <a href="index.html" class="on" aria-current="page">Dashboard</a>
+      <a href="index.html" class="on" aria-current="page">Pit wall</a>
+      <a href="simulation.html">Track</a>
       <a href="report.html">Report</a>
     </nav>
-    <form class="pickers" id="pickers">
-      <label>Season<select id="year"></select></label>
-      <label class="wide">Race<select id="circuit"></select></label>
-      <label>Us<select id="us"></select></label>
-      <button type="button" class="ghost icon" id="swap" title="Swap cars">⇄</button>
-      <label>Rival<select id="them"></select></label>
-      <button type="submit" class="primary">Load race</button>
-    </form>
+    <button type="button" class="racebtn" id="setupopen" aria-haspopup="dialog">
+      <span><b id="racename">Choose a race</b><small id="racecars">&nbsp;</small></span><i>Change</i>
+    </button>
   </header>
 
-  <section class="glass player" id="player">
-    <div class="controls">
-      <button class="ghost icon" id="back" title="Previous lap (←)">⏮</button>
-      <button class="play" id="play" title="Play / pause (space)">▶</button>
-      <button class="ghost icon" id="fwd" title="Next lap (→)">⏭</button>
-    </div>
-    <div class="lapbox">
-      <div class="lapnum"><span>LAP</span> <b id="lapnow">–</b><span id="laptotal">/ –</span></div>
-      <div class="live" id="live"><i></i><span>REPLAY PAUSED</span></div>
-    </div>
-    <div class="scrub">
-      <input type="range" id="slider" min="2" max="2" value="2" aria-label="Lap">
-      <div class="tick" id="tick"><div></div></div>
-    </div>
-    <div class="seg" id="mode" role="group" aria-label="Whose stops to follow">
-      <button type="button" data-mode="log">Log our stops</button>
-      <button type="button" data-mode="real">Follow the real stops</button>
-    </div>
-    <label class="speed">Speed
-      <select id="speed">
-        <option value="1000">1 s per lap</option>
-        <option value="2500" selected>2.5 s per lap</option>
-        <option value="5000">5 s per lap</option>
-        <option value="race">Real race pace</option>
-      </select>
-    </label>
-    <div class="flag" id="flag" hidden>SAFETY CAR</div>
-  </section>
-
   <main>
-  <section class="grid front">
-    <article class="glass card call fcall" id="fcallcard">
-      <div class="label">Our call <span class="phase" id="fpos">–</span> <span id="ftyre" class="ftyre"></span></div>
-      <div class="callword" id="fcallword">Load a race</div>
-      <div class="callwhy" id="fcallwhy">Pick a race and our car, then press play.</div>
-      <div class="callstats" id="fstats" hidden>
-        <div><span>Finish if we box</span><b id="fbox">–</b></div>
-        <div><span>Finish if we wait</span><b id="fwait">–</b></div>
-      </div>
-      <div class="ask" id="ask" hidden>
-        <div class="askq" id="askq">What did our car do?</div>
-        <div class="askrow">
-          <button type="button" class="boxed" id="boxed" title="Shortcut: B">We boxed</button>
-          <label class="fit">for <select id="tyre" aria-label="Tyres fitted"><option>SOFT</option><option>MEDIUM</option><option>HARD</option></select></label>
-          <button type="button" class="stayed" id="stayed" title="Shortcut: S">We stayed out</button>
+  <div class="wall">
+    <aside class="tower glass" aria-label="Running order">
+      <div class="towerhead"><span>Lap <b id="lapnow">–</b><span id="laptotal"></span></span><span class="flag" id="flag" hidden>Safety car</span></div>
+      <table id="field"><thead class="sr"><tr><th>Place</th><th>Car</th><th>Gap to car ahead</th><th>Tyre and its age in laps</th></tr></thead><tbody></tbody></table>
+    </aside>
+
+    <section class="decide" id="fcallcard" aria-label="Pit call">
+      <div class="advice">
+        <div class="board" aria-hidden="true">
+          <div class="slot word" id="fcallword">–</div>
+          <div class="slot" id="fpos">–</div>
+          <div class="slot" id="ftyre">–</div>
+        </div>
+        <div class="say">
+          <h1 id="fhead">Loading</h1>
+          <p id="fcallwhy">&nbsp;</p>
+          <div class="note" id="note" role="status"><span id="notetext"></span> <button type="button" class="link" id="undo" hidden>Undo</button></div>
         </div>
       </div>
-      <div class="hint" id="fstate">&nbsp;</div>
-      <button type="button" class="undo" id="undo" hidden>Undo</button>
-    </article>
-    <article class="glass card road">
-      <div class="label">If we box now, where we come out</div>
+
+      <div class="choices" id="ask" hidden>
+        <div class="choice boxit" id="cardbox">
+          <div class="chead"><h2>Box</h2><span class="rec">Pitwall's pick</span></div>
+          <div class="facts">
+            <dl><dt>Expected finish</dt><dd class="num" id="fbox">–</dd></dl>
+            <dl><dt>We come out</dt><dd id="boxout">–</dd></dl>
+            <fieldset class="tyres" id="tyre"><legend>Tyres to fit</legend>
+              <label title="Soft"><input type="radio" name="tyre" value="SOFT" aria-label="Soft"><span class="tyre S">S</span></label>
+              <label title="Medium"><input type="radio" name="tyre" value="MEDIUM" aria-label="Medium"><span class="tyre M">M</span></label>
+              <label title="Hard"><input type="radio" name="tyre" value="HARD" aria-label="Hard"><span class="tyre H">H</span></label>
+            </fieldset>
+          </div>
+          <button type="button" class="go" id="boxed"><span id="boxedtext">Box this lap</span><kbd>B</kbd></button>
+        </div>
+        <div class="choice stayit" id="cardstay">
+          <div class="chead"><h2>Stay out</h2><span class="rec">Pitwall's pick</span></div>
+          <div class="facts">
+            <dl><dt>Expected finish</dt><dd class="num" id="fwait">–</dd></dl>
+            <dl><dt>Best lap to box after this</dt><dd id="staynext">–</dd></dl>
+            <dl id="askagain"><dt>Pitwall asks again</dt><dd id="askon">–</dd></dl>
+          </div>
+          <button type="button" class="go" id="stayed"><span id="stayedtext">Stay out</span><kbd>S</kbd></button>
+          <p class="then" id="staythen" hidden>Nothing to press. The race holds when it's time to choose.</p>
+        </div>
+      </div>
+
+      <div class="after" id="after" hidden>
+        <button type="button" class="go" id="again">Run it again</button>
+        <button type="button" class="go quiet" id="another">Choose another race</button>
+      </div>
+    </section>
+
+    <section class="road glass" aria-label="Where we would come out">
+      <div class="roadhead"><h2 id="roadhead">If we box now, we come out here</h2>
+        <label class="limit" id="limitrow">Never box if more than <select id="limit"><option value="">any number of</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option></select> cars would jump us</label></div>
       <div class="plot" id="roadplot"></div>
-      <div class="roadsay" id="roadsay">&nbsp;</div>
-      <label class="limit">Never box if more than
-        <select id="limit"><option value="">no limit</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option></select>
-        cars would jump us</label>
-    </article>
-    <article class="glass card notes">
-      <div class="label">Race timeline: calls and stops</div>
-      <div class="timeline" id="timeline"></div>
-      <div class="legend"><span class="sw box"></span>box this lap <span class="sw stay"></span>stay out <span class="sw mark us"></span>we boxed <span class="sw mark them"></span>rival boxed <span class="sw sc"></span>safety car</div>
-      <div class="label second">Race log</div>
-      <ul id="log" class="log"></ul>
-    </article>
-    <article class="glass card field">
-      <div class="label">Running order</div>
-      <div class="tablewrap"><table id="field"><thead><tr><th>P</th><th>Car</th><th>Int.</th><th>Tyre</th><th>Stops</th></tr></thead><tbody></tbody></table></div>
-    </article>
+      <p class="roadsay" id="roadsay">&nbsp;</p>
+    </section>
+  </div>
+
+  <section class="dock glass" id="player" aria-label="Race control">
+    <div class="controls">
+      <button class="icon" id="back" title="Back one lap (left arrow)" aria-label="Back one lap"><svg viewBox="0 0 24 24"><path d="M7 5v14M19 5 9 12l10 7z"/></svg></button>
+      <button class="play" id="play" title="Play or pause (space)" aria-label="Play"><svg viewBox="0 0 24 24"><path class="pl" d="M7 4l13 8-13 8z"/><path class="pa" d="M7 4h4v16H7zM14 4h4v16h-4z"/></svg></button>
+      <button class="icon" id="fwd" title="Forward one lap (right arrow)" aria-label="Forward one lap"><svg viewBox="0 0 24 24"><path d="M17 5v14M5 5l10 7-10 7z"/></svg></button>
+      <div class="live" id="live">Paused</div>
+    </div>
+    <div class="strip" id="strip">
+      <div class="names" id="stripnames" aria-hidden="true"></div>
+      <div class="lanes"><div class="plot" id="timeline" aria-hidden="true"></div>
+        <input type="range" id="slider" min="2" max="2" value="2" aria-label="Lap"></div>
+    </div>
+    <div class="dockside">
+      <label class="speed">Speed
+        <select id="speed">
+          <option value="1000">1 s a lap</option>
+          <option value="2500" selected>2.5 s a lap</option>
+          <option value="5000">5 s a lap</option>
+          <option value="race">Real time</option>
+        </select>
+      </label>
+      <button type="button" class="link" id="mode"></button>
+    </div>
   </section>
 
-  <button type="button" class="morebtn" id="morebtn" aria-expanded="false" aria-controls="more">Show all the numbers</button>
+  <button type="button" class="morebtn" id="morebtn" aria-expanded="false" aria-controls="more">Show the working</button>
 
   <section class="grid more" id="more" hidden>
     <article class="glass card call" id="callcard">
@@ -174,12 +184,35 @@
       <div class="label">Why, against <span id="whylabel">our rival</span></div>
       <ul id="explain" class="explain"></ul>
     </article>
+    <article class="glass card notes">
+      <div class="label">Race log</div>
+      <ul id="log" class="log"></ul>
+    </article>
   </section>
   </main>
 
-  <footer class="foot" id="foot">Each call uses only laps up to the one shown. Real stops appear as they happen.</footer>
+  <footer class="foot" id="foot">Each call uses only laps up to the one shown.</footer>
+
+  <dialog class="setup glass" id="setup" aria-labelledby="setuptitle">
+    <form id="pickers" method="dialog">
+      <div class="setuphead"><h2 id="setuptitle">Choose your race</h2><button type="button" class="link" id="setupclose">Close</button></div>
+      <div class="two">
+        <label>Season<select id="year"></select></label>
+        <label>Race<select id="circuit"></select></label>
+      </div>
+      <fieldset><legend>Our car</legend><div class="grid20" id="us"></div></fieldset>
+      <label class="rival">Rival to beat<select id="them"></select></label>
+      <fieldset class="roles"><legend>Who makes the calls?</legend>
+        <label><input type="radio" name="role" value="log"><span><b>You do</b>The race holds when Pitwall wants a stop, and carries on with what you choose.</span></label>
+        <label><input type="radio" name="role" value="real"><span><b>The real team did</b>Watch what they did next to what Pitwall would have called.</span></label>
+      </fieldset>
+      <p class="hint" id="wetnote" hidden>It rained in this one. Our laps after a stop can only be worked out in the dry, so you can watch but not make the calls.</p>
+      <button type="submit" class="go">Go to the pit wall</button>
+    </form>
+  </dialog>
+
   <div class="tooltip" id="tooltip" role="status"></div>
-  <div class="loading" id="loading"><div class="spinner"></div><span id="loadmsg">Loading races…</span></div>
+  <div class="loading" id="loading"><span id="loadmsg">Loading races</span></div>
   <script src="engine.js"></script>
   <script src="traffic.js"></script>
   <script src="drive.js"></script>
