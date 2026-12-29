@@ -1,0 +1,247 @@
+/* The pit wall page: running order, the call and its two choices, the road, and the race strip. */
+/* One car chasing another, set beside the call. Sizes are in vw so the cars stay there at any width. */
+.cockpit .bg { background: url(chase.jpg) 23vw -1vw / 98vw auto no-repeat var(--base); }
+.cockpit .bg::after { background: linear-gradient(90deg, var(--base) 23vw, rgba(11, 16, 18, .72) 48vw, rgba(11, 16, 18, .12) 82vw), linear-gradient(180deg, transparent 34vw, var(--base) 58vw); }
+.racebtn { margin-left: auto; display: flex; align-items: center; gap: 22px; text-align: left; padding: 6px 14px; background: rgba(13, 19, 21, .86); }
+.racebtn b { display: block; font-weight: 600; font-size: 16px; line-height: 1.25; }
+.racebtn small { color: var(--ink); font-size: 13px; }
+.racebtn i { font-style: normal; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--ink-3); }
+
+main { padding: 0 24px; }
+.wall { display: grid; gap: 14px 28px; grid-template-columns: 264px minmax(0, 1fr); grid-template-rows: 1fr auto;
+  grid-template-areas: "tower decide" "tower road"; min-height: calc(100vh - 196px); }
+.tower { grid-area: tower; } .decide { grid-area: decide; } .road { grid-area: road; }
+
+/* ---- running order ---- */
+.tower { align-self: start; overflow: hidden; }
+.towerhead { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; min-height: 48px; font-size: 16px; color: var(--ink-2); }
+.towerhead b { color: var(--ink); font-size: 24px; font-weight: 600; font-stretch: 112%; font-variant-numeric: tabular-nums; margin: 0 2px; }
+.flag { background: var(--caution); color: #1c1600; font-weight: 600; font-size: 14px; padding: 2px 10px; border-radius: 3px; }
+.tower table { font-size: 15px; }
+.tower td { padding: 0 6px; height: 28px; line-height: 1; }
+.tower td:first-child { width: 34px; text-align: right; color: var(--ink-2); padding-left: 10px; }
+.tower td b { font-weight: 600; }
+.tower td:nth-child(3) { text-align: right; color: var(--ink-2); }
+.tower td:last-child { width: 62px; padding-right: 10px; }
+.tyrecell { display: flex; align-items: center; gap: 6px; }
+.tower tr.us td { background: var(--us); color: #04211d; border-color: transparent; }
+.tower tr.them td:first-child { box-shadow: inset 4px 0 0 var(--them); }
+.tower tr.traffic td { background: rgba(255, 210, 60, .16); }
+.tag { font-size: 12px; margin-left: 6px; color: var(--caution); }
+tr.us .tag { color: inherit; }
+
+/* ---- the call: a pit board, and what it means ---- */
+.decide { display: flex; flex-direction: column; gap: 18px; padding-top: 4px; }
+.advice { display: flex; gap: 28px; align-items: center; }
+.board { flex: none; width: 320px; background: #07090a; padding: 7px; border-radius: 5px; display: grid; grid-template-columns: 1fr 1fr; gap: 5px; box-shadow: 0 14px 34px rgba(0, 0, 0, .5); }
+.slot { background: #1b2224; border-radius: 2px; min-height: 58px; display: flex; align-items: center; justify-content: center; gap: 9px;
+  font-size: 34px; line-height: 1; font-weight: 700; font-stretch: 100%; font-variant-numeric: tabular-nums; }
+.slot.word { grid-column: 1 / -1; min-height: 96px; font-size: 56px; font-stretch: 100%; background: var(--ink); color: #07090a; white-space: nowrap; }
+.slot .tyre { width: 34px; height: 34px; font-size: 15px; }
+.decide.box .slot.word { background: var(--box); font-size: 88px; font-stretch: 125%; }
+.decide.close .slot.word { background: #1b2224; color: var(--box); box-shadow: inset 0 0 0 4px var(--box); font-size: 50px; }
+.decide.wait .slot.word { background: #1b2224; color: var(--ink-3); }
+.decide.held .board { animation: heldout .45s cubic-bezier(.2, 1.3, .4, 1); }
+@keyframes heldout { from { transform: translateX(-40px) rotate(-3deg); } }
+.say { min-width: 0; text-shadow: 0 1px 14px rgba(0, 0, 0, .6); }
+.say h1 { font-size: clamp(28px, 3vw, 42px); line-height: 1.1; font-weight: 600; font-stretch: 100%; text-wrap: balance; max-width: 12.5em; }
+.say p { font-size: 18px; margin-top: 8px; max-width: 46ch; }
+.note { margin-top: 10px; font-size: 15px; max-width: 46ch; min-height: 28px; }
+.note .link { margin-left: 6px; }
+
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.choice { display: flex; flex-direction: column; gap: 10px; padding: 12px 18px 16px; border-radius: var(--radius); border: 2px solid var(--line);
+  background: var(--glass); -webkit-backdrop-filter: blur(14px) saturate(135%); backdrop-filter: blur(14px) saturate(135%); }
+.chead { display: flex; align-items: baseline; justify-content: space-between; }
+.choice h2 { font-size: 22px; font-weight: 600; }
+.rec { display: none; font-size: 14px; font-weight: 600; }
+.choice.pick .rec { display: block; }
+.facts { display: flex; flex-wrap: wrap; gap: 8px 30px; }
+.choice dt, .tyres legend { font-size: 14px; color: var(--ink-2); padding: 0; }
+.choice dd { font-size: 17px; height: 42px; display: flex; align-items: center; line-height: 1.2; }
+.choice dd.num { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tyres { border: 0; padding: 0; margin: 0 0 0 auto; display: flex; gap: 14px; align-items: center; min-width: 0; }
+.tyres label { cursor: pointer; padding: 5px 0; }
+.tyres input { position: absolute; opacity: 0; }
+.tyres .tyre { width: 32px; height: 32px; font-size: 13px; opacity: .55; }
+.tyres label:hover .tyre { opacity: .85; }
+.tyres input:checked + .tyre { opacity: 1; box-shadow: 0 0 0 2px #0b1012, 0 0 0 4px var(--ink); }
+.tyres:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 8px; border-radius: 3px; }
+.tyrenote { font-size: 14px; color: var(--caution); }
+.then { color: var(--ink-2); min-height: 50px; display: flex; align-items: center; margin-top: auto; }
+.go { font-size: 18px; font-weight: 600; min-height: 50px; padding: 8px 18px; display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: auto; }
+kbd { font: inherit; font-size: 13px; font-weight: 500; border: 1px solid currentColor; border-radius: 3px; padding: 0 6px; display: none; }
+.holding kbd { display: inline; }
+.choice.pick .go { background: var(--ink); color: #0b1012; border-color: transparent; }
+.choice.pick .go:hover { background: #fff; }
+.boxit.booked { border-color: var(--box); }
+.boxit.pick { border-color: var(--box); }
+.boxit.pick .go { background: var(--box); }
+.boxit.pick .go:hover { background: #ff8440; }
+.stayit.pick { border-color: rgba(243, 246, 244, .55); }
+.after { display: flex; gap: 12px; }
+.quick { display: none; }
+.after .go:first-child { background: var(--ink); color: #0b1012; }
+
+/* ---- the road where we rejoin ---- */
+.road { padding: 12px 18px 14px; }
+.roadhead { display: flex; justify-content: space-between; align-items: center; gap: 4px 20px; flex-wrap: wrap; }
+.road h2 { font-size: 17px; font-weight: 600; }
+.limit { font-size: 14px; color: var(--ink-2); }
+.limit select { padding: 3px 26px 3px 8px; margin: 0 4px; color: var(--ink); }
+.road .plot { height: 132px; margin-top: 8px; }
+.road text.code { fill: var(--ink); font-size: 14px; font-weight: 600; }
+.roadsay { font-size: 15px; margin-top: 6px; color: var(--ink-2); }
+
+/* ---- race strip: play, and the race so far ---- */
+.dock { position: sticky; bottom: 12px; z-index: 5; margin-top: 14px; padding: 10px 18px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 24px; align-items: center; background: rgba(13, 19, 21, .86); }
+.controls { display: flex; gap: 8px; align-items: center; }
+.controls svg { width: 20px; height: 20px; fill: currentColor; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.play { width: 52px; height: 52px; padding: 0; display: grid; place-items: center; background: var(--ink); color: #0b1012; border: 0; }
+.play:hover { background: #fff; }
+.play svg { stroke: none; width: 24px; height: 24px; }
+.play .pa, .play.on .pl { display: none; } .play.on .pa { display: inline; }
+.live { width: 96px; font-size: 15px; line-height: 1.2; padding-left: 6px; }
+.strip { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
+.names { display: grid; font-size: 13px; line-height: 1; color: var(--ink-2); text-align: right; }
+.names span { display: grid; align-items: center; justify-content: end; }
+.lanes { position: relative; }
+#timeline { height: 100%; }
+#timeline text { font-size: 12px; font-weight: 600; fill: #0b0f10; }
+#slider { position: absolute; inset: -4px 0; width: 100%; height: calc(100% + 8px); margin: 0; appearance: none; -webkit-appearance: none; background: none; cursor: ew-resize; }
+#slider::-webkit-slider-runnable-track { height: 100%; background: none; }
+#slider::-moz-range-track { height: 100%; background: none; }
+#slider::-webkit-slider-thumb { -webkit-appearance: none; width: 4px; height: 100%; background: #fff; border-radius: 2px; box-shadow: 0 0 0 2px #0b1012; }
+#slider::-moz-range-thumb { width: 4px; height: 100%; background: #fff; border: 0; border-radius: 2px; box-shadow: 0 0 0 2px #0b1012; }
+.dockside { font-size: 14px; display: grid; justify-items: end; gap: 2px; }
+.speed { color: var(--ink-2); }
+.speed select { padding: 4px 26px 4px 9px; margin-left: 6px; color: var(--ink); }
+
+/* ---- choosing a race ---- */
+.setup { width: min(640px, calc(100vw - 24px)); max-height: calc(100vh - 24px); color: var(--ink); padding: 22px 26px 26px; background: rgba(13, 19, 21, .93); }
+.setup::backdrop { background: rgba(5, 8, 9, .6); }
+.setup form { display: grid; gap: 18px; }
+.setuphead { display: flex; justify-content: space-between; align-items: baseline; }
+.setup h2 { font-size: 26px; font-weight: 600; }
+.setup label, .setup legend { font-size: 15px; }
+.setup fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.setup legend { padding: 0; margin-bottom: 6px; }
+.two { display: grid; grid-template-columns: 1fr 2fr; gap: 14px; }
+.setup label > select { display: block; width: 100%; margin-top: 6px; }
+.grid20 { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; }
+.grid20 label { position: relative; }
+.grid20 input, .roles input { position: absolute; opacity: 0; }
+.grid20 span { display: block; padding: 7px 0; text-align: center; border: 1px solid var(--line); border-radius: 3px; font-weight: 600; cursor: pointer; }
+.grid20 span:hover { background: rgba(233, 245, 243, .1); }
+.grid20 input:checked + span { background: var(--us); color: #04211d; border-color: transparent; }
+.grid20 input:focus-visible + span, .roles input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
+.roles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.roles legend { grid-column: 1 / -1; }
+.roles label { display: flex; }
+.roles span { flex: 1; padding: 12px 14px; border: 1px solid var(--line); border-radius: 4px; color: var(--ink-2); font-size: 14px; cursor: pointer; }
+.roles b { display: block; color: var(--ink); font-size: 16px; font-weight: 600; }
+.roles input:checked + span { border-color: var(--ink); background: rgba(233, 245, 243, .1); }
+.roles input:disabled + span { opacity: .45; cursor: not-allowed; }
+.setup .go { background: var(--ink); color: #0b1012; }
+
+/* ---- the working ---- */
+.morebtn { display: block; margin: 18px auto 0; background: var(--glass); }
+.grid.more { margin-top: 14px; display: grid; align-items: start; gap: 14px; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-areas:
+    "call call call call call call gap gap gap uc uc uc"
+    "fin fin fin fin fin fin fin friv friv friv friv friv"
+    "us us us them them them opts opts opts opts opts opts"
+    "win win win win win win win rival rival rival rival rival"
+    "gapc gapc gapc gapc gapc gapc gapc why why why why why"
+    "notes notes notes notes notes notes notes notes notes notes notes notes"; }
+.call { grid-area: call; } .finishchart { grid-area: fin; } .frivals { grid-area: friv; } .gapcard { grid-area: gap; } .undercut { grid-area: uc; }
+.whycard { grid-area: why; } #carus { grid-area: us; } #carthem { grid-area: them; } .options { grid-area: opts; } .notes { grid-area: notes; }
+.winchart { grid-area: win; } .rivalchart { grid-area: rival; } .gapchart { grid-area: gapc; }
+.rivalchart .plot { height: 210px; }
+.phase { border: 1px solid var(--line); border-radius: 3px; padding: 1px 8px; font-size: 13px; font-weight: 400; color: var(--ink-2); }
+.callword { font-size: 38px; font-weight: 600; margin-top: 8px; line-height: 1.1; }
+.call.box .callword { color: var(--box); }
+.callwhy { color: var(--ink-2); margin-top: 8px; min-height: 22px; }
+.callstats { display: flex; gap: 28px; margin-top: 18px; flex-wrap: wrap; }
+.callstats span { display: block; font-size: 14px; color: var(--ink-2); }
+.callstats b { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tablewrap { margin-top: 8px; max-height: 268px; overflow: auto; }
+.frivals td:not(:first-child), .frivals th:not(:first-child) { text-align: right; }
+.frivals tr.them td:first-child { box-shadow: inset 3px 0 0 var(--them); }
+.frivals tr.high td:nth-child(3) { color: var(--caution); font-weight: 600; }
+.meter { height: 8px; background: rgba(233, 245, 243, .1); margin-top: 14px; }
+.meter div { height: 100%; width: 0; background: var(--ink); transition: width .5s; }
+.meterlabel { font-size: 13px; color: var(--ink-2); margin-top: 6px; }
+.car .head { display: flex; align-items: baseline; justify-content: space-between; }
+.car .code { font-size: 30px; font-weight: 600; }
+#carus { border-top: 3px solid var(--us); } #carthem { border-top: 3px solid var(--them); }
+.car .role { color: var(--ink-2); }
+.tyrerow { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.stint { flex: 1; }
+.stint .bar { height: 6px; background: rgba(233, 245, 243, .1); margin-top: 6px; }
+.stint .bar div { height: 100%; background: var(--tc, #888); }
+.stint small { color: var(--ink-2); font-size: 13px; }
+.pill { display: inline-block; font-size: 14px; margin: 12px 14px 0 0; color: var(--ink-2); }
+.pill.warn { color: var(--caution); } .pill.ok { color: #5fe3cd; }
+.opts { margin-top: 10px; display: grid; gap: 4px; }
+.opt { display: grid; grid-template-columns: minmax(130px, 1.2fr) 2fr auto; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 3px; }
+.opt.pick { background: rgba(233, 245, 243, .1); }
+.opt .name small { display: block; color: var(--ink-2); font-size: 13px; }
+.opt .bars { display: grid; gap: 3px; }
+.opt .b { height: 10px; background: var(--c); } .opt .b.thin { height: 4px; opacity: .5; }
+.opt .v { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 16px; min-width: 44px; text-align: right; }
+.explain, .log { margin: 8px 0 0; padding-left: 18px; line-height: 1.5; }
+.log { color: var(--ink-2); max-height: 280px; overflow: auto; }
+.log li.result { color: var(--ink); font-weight: 600; }
+
+@media (max-width: 1180px) {
+  .advice { gap: 20px; } .board { width: 250px; }
+  .slot.word { font-size: 44px; min-height: 80px; } .decide.box .slot.word { font-size: 68px; }
+  .slot { font-size: 26px; min-height: 48px; }
+  .grid.more { grid-template-columns: 1fr 1fr; grid-template-areas: "call call" "gap uc" "fin fin" "friv friv" "us them" "opts opts" "win win" "rival rival" "gapc gapc" "why why" "notes notes"; }
+}
+@media (max-width: 900px) {
+  main { padding: 0 12px; }
+  .wall { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "decide" "road" "tower"; min-height: 0; }
+  .dock { grid-template-columns: auto 1fr; gap: 10px 14px; padding: 10px 12px; bottom: 8px; }
+  .strip { grid-column: 1 / -1; grid-row: 2; }
+  .dockside { justify-items: end; }
+  .cockpit .bg::after { background: linear-gradient(180deg, rgba(11, 16, 18, .8), rgba(11, 16, 18, .8) 45vw, var(--base) 58vw); }
+}
+@media (max-height: 600px), (max-width: 360px) { .dock { position: static; } } /* zoomed in: don't cover the choices */
+@media (pointer: coarse) {
+  .cockpit button.link, .limit select, .speed select, .grid20 span { min-height: 44px; }
+  button.icon { width: 44px; height: 44px; } .tyres label { min-width: 44px; min-height: 44px; display: grid; place-items: center; } .tyres { gap: 4px; }
+}
+@media (max-width: 620px) {
+  .cockpit .bg { background: url(chase.jpg) 60% 0 / auto 150vw no-repeat var(--base); }
+  .cockpit .bg::after { background: linear-gradient(180deg, rgba(11, 16, 18, .7), rgba(11, 16, 18, .8) 80vw, var(--base) 145vw); }
+  .racebtn { width: 100%; justify-content: space-between; margin: 0; }
+  .advice { flex-direction: column; align-items: stretch; gap: 14px; }
+  .board { width: 100%; }
+  .choices { grid-template-columns: minmax(0, 1fr); }
+  .choices.boxfirst .boxit, .choices:not(.boxfirst) .stayit { order: -1; }
+  .live { width: 84px; font-size: 14px; }
+  .speed { font-size: 0; } .speed select { font-size: 14px; }
+  .dockside .link { font-size: 13px; }
+  .play { width: 44px; height: 44px; } .controls { gap: 6px; }
+  .dock { grid-template-columns: minmax(0, 1fr) auto; padding: 8px 10px; } .names { font-size: 11px; }
+  .facts { gap: 4px 24px; } .tyres { margin-left: 0; }
+  main { padding-bottom: 8px; }
+  .holding kbd { display: none; }
+  .holding .controls, .holding .dockside, .holding .strip { display: none; }
+  .holding .quick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; grid-column: 1 / -1; }
+  #qbox { background: var(--box); color: #0b1012; }
+  .roles { grid-template-columns: 1fr; }
+  .limit { font-size: 13px; }
+  .grid.more { grid-template-columns: minmax(0, 1fr); grid-template-areas: "call" "gap" "uc" "fin" "friv" "us" "them" "opts" "win" "rival" "gapc" "why" "notes"; }
+}
+@media (min-width: 901px) and (max-height: 840px) { /* a laptop with the browser's bars showing: keep it all on one screen */
+  .topbar { padding-block: 8px; }
+  .slot.word { min-height: 72px; font-size: 48px; } .decide.box .slot.word { font-size: 68px; } .slot { min-height: 44px; font-size: 26px; } .board { width: 270px; }
+  .slot .tyre { width: 28px; height: 28px; font-size: 12px; border-width: 3px; }
+  .say h1 { font-size: 30px; } .say p { font-size: 16px; margin-top: 4px; } .note { margin-top: 4px; }
+  .decide { gap: 12px; } .choice { gap: 6px; padding: 8px 16px 12px; } .go, .then { min-height: 44px; }
+  .towerhead { min-height: 40px; padding-block: 4px; } .tower td { height: 25px; }
+  .road { padding-block: 8px; } .wall { gap: 12px 24px; } .dock { padding-block: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .decide.held .board { animation: none; } .meter div { transition: none; } }
