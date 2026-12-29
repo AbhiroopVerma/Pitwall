@@ -31,6 +31,7 @@
   <main class="sim">
     <aside class="glass tower" aria-label="Running order">
       <div class="towerhead"><span>Lap <b id="lapnow">–</b> of <span id="laptotal">–</span></span><span class="flag" id="flag" hidden></span></div>
+      <p class="towernote">Gap to the car ahead</p>
       <div class="rows" id="tower"></div>
     </aside>
 
@@ -51,7 +52,7 @@
       <section class="glass card boxnow" aria-label="Our stop">
         <h2 id="boxhead">If we box now</h2>
         <p class="out" id="boxout">–</p>
-        <div class="gaps"><div><span id="aheadname">Car ahead</span><b id="aheadgap">–</b></div><div><span id="behindname">Car behind</span><b id="behindgap">–</b></div></div>
+        <div class="gaps" id="gaps"><div><span id="aheadname">Car ahead</span><b id="aheadgap">–</b></div><div><span id="behindname">Car behind</span><b id="behindgap">–</b></div></div>
         <div class="try" id="try">
           <fieldset class="fit" id="tyre"><legend class="sr">Tyres to fit</legend>
             <label title="Soft"><input type="radio" name="tyre" value="SOFT" aria-label="Soft"><span class="tyre sm S">S</span></label>
@@ -85,7 +86,7 @@
     </section>
   </main>
 
-  <p class="foot" id="foot">Recorded: every time over the line, sector times, time in the pit lane. Worked out: where each car is between those moments, to within about 15 m nine times out of ten (checked against GPS for one car, in one race). Which garage a team uses, and car sizes, are for show. Data from <a href="https://openf1.org">OpenF1</a>, <a href="https://github.com/TracingInsights">TracingInsights</a> and <a href="https://github.com/jolpica/jolpica-f1">Jolpica</a>; circuit outlines by <a href="https://github.com/bacinger/f1-circuits">bacinger/f1-circuits</a>. Not connected with Formula 1.</p>
+  <p class="foot" id="foot">Recorded: every time over the line, sector times, time in the pit lane. Worked out: where each car is between those moments, to within about 15 m nine times out of ten (checked against GPS for one car, in one race). Which garage a team uses, and car sizes, are for show. The order is as finished on the road, before any later penalties. Data from <a href="https://openf1.org">OpenF1</a>, <a href="https://github.com/TracingInsights">TracingInsights</a> and <a href="https://github.com/jolpica/jolpica-f1">Jolpica</a>; circuit outlines by <a href="https://github.com/bacinger/f1-circuits">bacinger/f1-circuits</a>. Not connected with Formula 1.</p>
   <div class="tooltip" id="tip"></div>
   <div class="loading" id="loading">Loading the race</div>
 

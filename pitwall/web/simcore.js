@@ -9,6 +9,7 @@
   const GRID_M = 8;            // distance between grid slots
   const LAUNCH_S = 6;          // seconds from standing still to racing speed
   const STOP_LOSS_S = 2.5;     // braking into the box and pulling away
+  const TOO_FAST = 1.7;        // times that need a car to go this much faster than usual are mistakes
   const LONG_LANE_S = 60;      // longer than this in the lane: red flag or repairs, not a racing stop
   const THROUGH_S = 1.2;       // less spare time than this: it drove through without stopping
 
@@ -22,6 +23,17 @@
     let lo = -1, hi = n;
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (key(mid) <= v) lo = mid; else hi = mid; }
     return lo;
+  }
+
+  // Some race files end with a lap nobody finished: leave it out
+  function trim(data) {
+    let n = data.laps.length;
+    while (n > 1 && data.cars.every((c) => data.line[c][n - 1] == null)) n--;
+    if (n === data.laps.length) return data;
+    const cut = (table) => Object.fromEntries(Object.entries(table).map(([c, v]) => [c, v.slice(0, n)]));
+    const out = { ...data, laps: data.laps.slice(0, n), laps_total: data.laps[n - 1], neutral: data.neutral.slice(0, n) };
+    for (const k of ["line", "y", "age", "compound", "pit_in", "pit_out"]) out[k] = cut(data[k]);
+    return out;
   }
 
   class Track {
@@ -99,7 +111,7 @@
 
   class Path { // one car's race
     constructor(track, knots, visits) {
-      this.track = track; this.visits = visits; this.segs = [];
+      this.track = track; this.visits = visits; this.knots = knots; this.segs = [];
       for (let i = 1; i < knots.length; i++) {
         const [t0, p0, v] = knots[i - 1], [t1, p1] = knots[i];
         this.segs.push(v ? { t0, t1, p0, p1, v } : { t0, t1, p0, p1, c0: track.toClock(p0), c1: track.toClock(p1), launch: i === 1 && p0 <= 0 });
@@ -136,10 +148,11 @@
   class Replay {
     // race: lap-by-car tables (engine.js Race or its data). sim: the race's file in data/sim.
     // real: the race as it happened, when `race` has laps written by drive.js.
-    constructor(race, sim, real = race) {
+    // keep: {car, t, path}: up to time t this car stays where `path` had it.
+    constructor(race, sim, real = race, keep = null) {
       this.race = race; this.sim = sim; this.track = sim.track instanceof Track ? sim.track : new Track(sim.track);
       this.total = race.laps_total;
-      this.simulatedFrom = {}; this.paths = {}; this.stops = [];
+      this.keep = keep; this.simulatedFrom = {}; this.paths = {}; this.stops = [];
       this.setBoxes();
       const timed = sim.pits.map(([car, lap, enter, lane, still]) => ({ car, lap, enter, lane, still }));
       const quick = timed.filter((v) => v.lane < LONG_LANE_S);
@@ -179,15 +192,30 @@
       const from = race === real ? Infinity : race.laps.find((l, i) => race.line[car][i] !== was[i] || !!race.pit_in[car][i] !== !!real.pit_in[car][i]) ?? Infinity;
       if (from < Infinity) this.simulatedFrom[car] = from;
       const slot = this.sim.grid.indexOf(car), knots = [];
+      let pinned = 0; // the last knot that must stay
       const push = (t, p, v) => {
         const k = knots[knots.length - 1];
         if (t == null || !isFinite(t) || (k && (t <= k[0] + 0.01 || p <= k[1]))) return false;
+        const quick = (a) => (T.toClock(p) - T.toClock(a[1])) / (t - a[0]) > TOO_FAST;
+        if (k && quick(k)) { // one of the two times is wrong: drop the last if this one fits without it
+          const j = knots.length - 2;
+          if (j < 0 || j < pinned || k[2] || knots[j][2] || quick(knots[j])) return false;
+          knots.pop();
+        }
         knots.push([t, p, v]); return true;
       };
       const visits = [];
-      push(this.sim.lights, -((slot < 0 ? race.cars.length : slot) * GRID_M + 4) / T.length);
+      const held = this.keep && this.keep.car === car ? this.keep : null;
+      if (held) {
+        const at = held.path.progress(held.t);
+        for (const k of held.path.knots) if (k[0] < held.t && k[1] < at) knots.push(k);
+        for (const v of held.path.visits) if (v.exit <= held.t) { visits.push(v); this.stops.push(v); }
+        if (knots.length) pinned = knots.push([held.t, at]) - 1;
+      }
+      if (!knots.length) push(this.sim.lights, -((slot < 0 ? race.cars.length : slot) * GRID_M + 4) / T.length);
       const lost = [...known].filter(([l]) => !race.laps.includes(l)); // laps the race tables don't have at all
       race.laps.forEach((lap, i) => {
+        if (held && line[i] != null && line[i] <= held.t) return;
         while (lost.length && lost[0][0] < lap) { const [l, t] = lost.shift(); push(t, l); }
         const end = line[i], prev = i ? (race.laps[i - 1] === lap - 1 ? line[i - 1] : null) : this.sim.lights, exact = lap < from;
         const s1 = exact && this.sim.s1[car] ? this.sim.s1[car][i] : null, s3 = exact && this.sim.s3[car] ? this.sim.s3[car][i] : null;
@@ -197,10 +225,14 @@
         if (end != null && s3 != null) put(end - s3, lap - 1 + s2p);
         const boxed = race.pit_in[car][i];
         let v = exact ? timed.find((q) => q.lap === lap) : null;
+        if (v && end != null && (v.enter > end + 5 || (prev != null && v.enter < prev - 5) || (v.enter + v.lane < end - 5 && v.lane > LONG_LANE_S))) { // stamped wrongly
+          v = { ...v, enter: this.track.pit.line_first ? end - (this.before ?? 2) : end + (this.after ?? 2) - v.lane };
+        }
         if (!v && boxed && end != null) {
           const enter = this.track.pit.line_first ? end - (this.before ?? 2) : end + (this.after ?? 2) - this.usualLane;
           v = { car, lap, enter, lane: this.usualLane, still: null, guessed: true };
         }
+        if (v && held && !exact) v.enter = Math.max(v.enter, held.t + 0.5);
         if (v) {
           const team = (this.sim.cars[car] || [])[0], spare = v.lane - this.travel, known = v.still != null && v.still < v.lane;
           const kind = v.lane >= LONG_LANE_S ? "long" : !known && spare < THROUGH_S ? "through" : "stop";
@@ -256,6 +288,22 @@
       }
       return out.sort((a, b) => a[1] - b[1]);
     }
+    // Seconds a stop costs by the time we leave the lane, at racing speed. From the stops so far
+    // in this race once there are three, before that from what is usual at this circuit.
+    stopCost(t) {
+      const { enter, exit, lane_s: usual } = this.track.pit, T = this.track;
+      const so = this.stops.filter((v) => v.kind === "stop" && v.exit <= t && !this.neutral(v.enter)).map((v) => v.lane);
+      return (so.length > 2 ? median(so) : usual) - T.toClock(exit) + T.toClock(enter - 1);
+    }
+    // The set a car is on: the tables change it on the in-lap or the out-lap, the car in its box
+    tyre(car, t) {
+      const r = this.race, L = Math.max(1, Math.floor(this.paths[car].progress(t) + 1e-6) + 1);
+      const v = this.paths[car].visits.find((q) => q.kind !== "through" && t < (q.halt + q.go) / 2 && (L === q.lap || L === q.lap + 1));
+      const row = (l) => { const i = r.laps.indexOf(Math.min(l, r.lastLap(car, r.laps_total))); return i < 0 ? [null, null] : [r.compound[car][i], r.age[car][i]]; };
+      if (!v || (L === v.lap && !v.early)) return row(L);
+      const old = row(v.early ? v.lap - 1 : v.lap), more = L - (v.early ? v.lap - 1 : v.lap);
+      return [old[0], old[1] == null ? null : old[1] + more];
+    }
     // Where a car would be if it had already lost `loss` seconds in the pits:
     // the place on the road it passed that long ago.
     rejoin(car, t, loss) {
@@ -272,11 +320,13 @@
       const near = this.around(this.paths[v.car].progress(v.exit), v.exit, [v.car]);
       v.ahead = near.filter((n) => n[1] >= 0)[0] || null; v.behind = near.filter((n) => n[1] < 0).pop() || null;
       const i = this.race.laps.indexOf(v.lap), row = (k, j) => this.race[k][v.car][j];
-      v.off = [row("compound", i), row("age", i)]; v.on = [row("compound", i + 1) ?? null, row("age", i + 1) ?? null];
+      const set = (j) => [row("compound", j) ?? null, row("age", j) ?? null];
+      v.early = i > 0 && row("age", i) != null && row("age", i) < row("age", i - 1); // the new set is already on the in-lap's row
+      v.off = set(v.early ? i - 1 : i); v.on = set(v.early ? i : i + 1);
     }
   }
 
-  const api = { Track, Replay, median, LONG_LANE_S };
+  const api = { Track, Replay, trim, median, LONG_LANE_S };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PitwallSim = api;
 })(typeof window !== "undefined" ? window : globalThis);

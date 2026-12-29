@@ -318,8 +318,9 @@ const fs = require("fs"), path = require("path"), site = process.argv[2];
 const E = require(path.resolve(site, "engine.js")), D = require(path.resolve(site, "drive.js")), S = require(path.resolve(site, "simcore.js"));
 const idx = JSON.parse(fs.readFileSync(path.join(site, "data/index.json"))), p = new E.Params(idx.params, idx.gh);
 const read = (dir, f) => JSON.parse(fs.readFileSync(path.join(site, "data", dir, f))), out = {};
-for (const [file, us] of [["2025-las-vegas.json", "PIA"], ["2025-monte-carlo.json", "NOR"], ["2026-madring.json", "LEC"], ["2023-melbourne.json", "VER"]]) {
-  const race = new E.Race(read("races", file)), sim = read("sim", file), R = new S.Replay(race, sim), T = race.laps_total;
+for (const [file, us] of [["2025-las-vegas.json", "PIA"], ["2025-monte-carlo.json", "NOR"], ["2026-madring.json", "LEC"], ["2023-jeddah.json", "PER"]]) {
+  const race = new E.Race(S.trim(read("races", file))), sim = read("sim", file), R = new S.Replay(race, sim), T = race.laps_total;
+  const winner = R.order(R.t1 + 5)[0];
   let offLine = 0, back = 0, inverse = 0;
   for (const c of R.codes) {
     race.laps.forEach((l, i) => { // a car in the pits crosses the line somewhere inside its visit
@@ -334,7 +335,8 @@ for (const [file, us] of [["2025-las-vegas.json", "PIA"], ["2025-monte-carlo.jso
     }
   }
   const lap = 12, mine = new S.Replay(D.drive(race, us, new Map([[lap, "HARD"]]), p).race, sim, race), v = mine.stops.find((q) => q.car === us && q.lap === lap);
-  out[file] = { offLine, back, inverse, order: R.order(R.t1 + 5).filter((r) => race.has(r.car, T)).map((r) => r.car), want: race.order(T),
+  const t = R.paths[us].timeAt(20.4), kept = new S.Replay(D.drive(race, us, new Map([...D.realStops(race, us).filter((l) => l < 21).map((l) => [l, race.at("compound", l + 1, us)]), [21, "HARD"]]), p).race, sim, race, { car: us, t, path: R.paths[us] });
+  out[file] = { winner: winner.status, still: Math.abs(kept.paths[us].progress(t) - 20.4), offLine, back, inverse, order: R.order(R.t1 + 5).filter((r) => race.has(r.car, T)).map((r) => r.car), want: race.order(T),
     stops: R.stops.filter((q) => q.kind === "stop").map((q) => [q.lane, q.still]), others: Object.keys(mine.simulatedFrom),
     trial: [v.simulated, v.lane > 10, mine.paths[us].progress(v.enter - 20) > lap - 1] };
 }
@@ -355,7 +357,8 @@ def test_track_replay_keeps_the_recorded_times(tmp_path):
     out = json.loads(subprocess.check_output(["node", str(tmp_path / "run.js"), str(site)]))
     for name, r in out.items():
         assert r["offLine"] < 0.01 and r["back"] == 0 and r["inverse"] < 0.05, name
-        assert r["order"] == r["want"], name
+        assert r["order"] == r["want"] and r["winner"] == "finished", name
+        assert r["still"] < 1e-6, name  # trying a stop does not move our car
         assert r["stops"] and all(0 < still < lane for lane, still in r["stops"]), name
         assert len(r["others"]) == 1 and all(r["trial"]), name
 

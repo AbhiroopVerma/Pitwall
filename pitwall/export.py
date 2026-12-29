@@ -94,6 +94,9 @@ def sim_json(year: int, circuit: str) -> dict:
     # after a red flag on lap 1 the feed stamps that lap with the restart: work back from lap 2
     late = [c for c in one.index if c in two.index and one["start"][c] > two["start"][c]]
     lights = pd.Series([one["start"].drop(late).min(), (two["start"] - one["time"]).reindex(late).median()]).min()
+    red = min((a for a, _, kind in neutral.get(key, []) if kind == "RED"), default=math.inf)
+    if red < lights:  # lap 1 is stamped with the restart (Monaco 2024): the start was some 40 s before the red flag
+        lights = red - 40
     return {"track": tracks[circuit], "lights": _num(lights) or pits[key].get("start"),
             "line1": {c: _num(two["start"][c]) for c in late}, "neutral": neutral.get(key, []), **pits[key],
             "s1": {c: col(c, "s1") for c in r.cars}, "s3": {c: col(c, "s3") for c in r.cars}}

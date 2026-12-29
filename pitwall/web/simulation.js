@@ -70,16 +70,16 @@ async function load(meta, us, them, lap) {
   try {
     const [data, sim] = await Promise.all([getJSON(`data/races/${meta.file}`), getJSON(`data/sim/${meta.file}`)]);
     if (mine !== loading) return;
-    S.meta = meta; S.race = new ENG.Race(data); S.sim = sim; S.real = S.R = new SIM.Replay(S.race, sim);
+    S.meta = meta; S.race = new ENG.Race(SIM.trim(data)); S.sim = sim; S.real = S.R = new SIM.Replay(S.race, sim);
     S.sim.track = S.real.track;
-    S.boxes = null;
+    S.boxes = null; S.lap = 0; S.tyrePicked = false; labels.clear();
     const cars = S.real.order(S.real.t1).map((r) => r.car);
     S.us = cars.includes(us) ? us : cars[0]; S.them = cars.includes(them) && them !== S.us ? them : cars.find((c) => c !== S.us);
     $("us").innerHTML = [...cars].sort((a, b) => name(a).localeCompare(name(b))).map((c) => `<option value="${c}">${esc(name(c))}</option>`).join("");
     $("us").value = S.us;
     $("laptotal").textContent = S.real.total;
     buildTower(); buildScene(); pickTyre();
-    const at = lap && lap < S.real.total ? S.real.paths[S.us].timeAt(lap) ?? S.real.lapStart(lap + 1) : S.real.t0 - 2;
+    const at = !lap ? S.real.t0 - 2 : lap >= S.real.total ? S.real.t1 : S.real.paths[S.us].timeAt(lap) ?? S.real.lapStart(lap + 1);
     seek(isFinite(at) ? at : S.real.t0 - 2);
     $("loading").hidden = true;
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) play(true);
@@ -135,35 +135,42 @@ $("next").addEventListener("click", () => {
   if (v) { seek(v.enter - 6); play(true); }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || ["SELECT", "INPUT", "BUTTON"].includes(e.target.tagName)) return;
-  if (e.key === " ") { e.preventDefault(); play(!S.playing); }
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === "SELECT" || e.target.type === "radio") return;
+  const onButton = e.target.tagName === "BUTTON" || e.target.type === "checkbox";
+  if (e.key === " " && !onButton) { e.preventDefault(); play(!S.playing); }
+  if (e.target.type === "range") return;
   if (e.key === "ArrowRight") seek(S.t + 10);
   if (e.key === "ArrowLeft") seek(S.t - 10);
   if (e.key === "n") $("next").click();
 });
 
 // ---------------------------------------------------------------- our own stops
-const realBoxes = (before) => new Map(DRIVE.realStops(S.race, S.us).filter((l) => l < before).map((l) => [l, S.race.at("compound", l + 1, S.us)]));
+const realBoxes = () => new Map(DRIVE.realStops(S.race, S.us).map((l) => [l, S.race.at("compound", l + 1, S.us)]));
+const plan = () => new Map(S.boxes || realBoxes());
+const nextStop = () => [...plan().keys()].sort((a, b) => a - b).find((l) => l >= boxLap());
 // the lap we could still box at the end of
 function boxLap() {
   const p = S.R.paths[S.us].progress(S.t), lap = Math.max(1, Math.floor(p) + 1);
   return p - Math.floor(p) > S.R.track.pit.enter - 0.02 || S.R.paths[S.us].visit(S.t) ? lap + 1 : lap;
 }
-function drive(boxes, from) {
-  S.boxes = boxes; S.boxFrom = from;
+function drive(boxes) {
+  const keep = { car: S.us, t: S.t, path: S.R.paths[S.us] };
+  S.boxes = boxes;
   const out = DRIVE.drive(S.race, S.us, boxes, PARAMS);
-  S.R = out.race === S.race ? S.real : new SIM.Replay(out.race, S.sim, S.race);
-  pickTyre(); refresh();
+  S.R = out.race === S.race && S.R === S.real ? S.real : new SIM.Replay(out.race, S.sim, S.race, keep);
+  S.tyrePicked = false; pickTyre(); refresh(); play(true);
 }
-const ourBoxes = (lap) => (S.boxes ? new Map([...S.boxes].filter(([l]) => l < lap)) : realBoxes(lap));
-$("boxbtn").addEventListener("click", () => {
-  const lap = boxLap(), b = ourBoxes(lap);
-  b.set(lap, document.querySelector("#tyre input:checked").value);
-  drive(b, S.boxFrom && S.boxes ? S.boxFrom : lap); play(true);
+$("boxbtn").addEventListener("click", () => { // the next stop, brought forward to this lap
+  const b = plan(), next = nextStop();
+  if (next != null) b.delete(next);
+  b.set(boxLap(), document.querySelector("#tyre input:checked").value);
+  drive(b);
 });
-$("staybtn").addEventListener("click", () => { const lap = boxLap(); drive(ourBoxes(lap), S.boxFrom && S.boxes ? S.boxFrom : lap); play(true); });
+$("staybtn").addEventListener("click", () => { const b = plan(); b.delete(nextStop()); drive(b); });
+$("tyre").addEventListener("change", () => { S.tyrePicked = true; });
 $("reset").addEventListener("click", () => { S.boxes = null; S.R = S.real; pickTyre(); refresh(); });
 function pickTyre() {
+  if (S.tyrePicked) return;
   const lap = clamp(Math.floor(S.R.paths[S.us].progress(S.t || S.R.t0)), 1, S.R.total - 1);
   let c = "HARD";
   try { c = DRIVE.pickTyre(S.R.race, S.us, lap, PARAMS); } catch { /* keep hard */ }
@@ -172,22 +179,25 @@ function pickTyre() {
 
 // ---------------------------------------------------------------- lists beside the map
 function team(car) { const c = S.sim.cars[car]; return c && c[1] ? "#" + String(c[1]).replace("#", "") : "#9aa5a4"; }
-function tyreNow(car, p) {
-  const r = S.R.race, i = r.laps.indexOf(clamp(Math.floor(p + 1e-6) + 1, 1, r.lastLap(car, r.laps_total)));
-  return i < 0 ? [null, null] : [r.compound[car][i], r.age[car][i]];
-}
 function buildTower() {
   const cars = [...S.real.codes, ...S.real.untimed];
   $("tower").style.setProperty("--n", cars.length);
   $("tower").innerHTML = cars.map((c) => `<button type="button" class="row" data-car="${esc(c)}" style="--team:${team(c)}" title="${esc(name(c))}: make this our car"><span class="p"></span><span class="c"></span><span class="n">${esc(c)}</span><span class="g"></span><span class="t"><i></i><em></em></span></button>`).join("");
-  $("tower").querySelectorAll(".row").forEach((r) => r.addEventListener("click", () => setUs(r.dataset.car)));
+  $("tower").querySelectorAll(".row").forEach((r) => {
+    r.tabIndex = -1; r.addEventListener("click", () => setUs(r.dataset.car));
+    r.addEventListener("keydown", (e) => { // up and down move through the order
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!step) return;
+      e.preventDefault(); const at = +r.style.getPropertyValue("--i") + step, to = [...$("tower").children].find((q) => +q.style.getPropertyValue("--i") === at);
+      if (to) to.focus();
+    });
+  });
 }
 const set = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 function refresh(now = performance.now()) {
   if (!S.R) return;
   S.slowTick = now;
   const t = S.t, R = S.R, order = S.order = R.order(t), lap = R.lap(t);
-  if (lap !== S.lap) { S.lap = lap; setHash(); }
+  if (lap !== S.lap) { S.lap = lap; setHash(); pickTyre(); }
   set($("lapnow"), String(lap));
   const n = R.neutral(t), flag = $("flag");
   flag.hidden = !n && t < R.flag;
@@ -196,11 +206,11 @@ function refresh(now = performance.now()) {
   const all = [...order, ...R.untimed.map((car, i) => ({ car, status: "out", pos: order.length + i + 1 }))];
   for (const r of all) {
     const el = rows.get(r.car), [p, , , g, ty] = el.children;
-    el.style.setProperty("--i", r.pos - 1);
+    el.style.setProperty("--i", r.pos - 1); el.tabIndex = r.pos === 1 ? 0 : -1;
     el.className = `row${r.car === S.us ? " us" : ""}${r.visit ? " pit" : ""}${r.status === "out" ? " out" : ""}`;
     set(p, String(r.pos));
-    set(g, r.status === "out" ? "Out" : r.visit ? "In pits" : r.pos === 1 ? "Leader" : r.status === "grid" ? "" : r.down ? `+${r.down} lap${r.down > 1 ? "s" : ""}` : `+${r.gap.toFixed(1)}`);
-    const [c, a] = r.status === "out" ? [null, null] : tyreNow(r.car, r.p);
+    set(g, r.status === "out" ? "Out" : r.visit ? "In pits" : r.pos === 1 ? "Leader" : r.status === "grid" ? "" : Math.floor(order[r.pos - 2].p - r.p) > 0 ? `+${Math.floor(order[r.pos - 2].p - r.p)} lap${order[r.pos - 2].p - r.p >= 2 ? "s" : ""}` : `+${r.interval.toFixed(1)}`);
+    const [c, a] = r.status === "out" ? [null, null] : R.tyre(r.car, t);
     ty.firstElementChild.style.setProperty("--tc", tyreVar(c)); set(ty.lastElementChild, a == null ? "" : String(Math.round(a)));
   }
   $("seek").value = Math.round((t - R.t0) / (R.t1 - R.t0) * 1000);
@@ -208,35 +218,46 @@ function refresh(now = performance.now()) {
   boxNow(); stopList();
 }
 
+const NEAR_S = 2; // closer than this on the road is traffic
+function lapped(car, p) { // is that car on another lap than progress p?
+  const d = S.R.paths[car].progress(S.t) - p;
+  return d < -0.5 ? " (a lap down)" : d > 0.5 ? " (lapping us)" : "";
+}
 function boxNow() {
-  const R = S.R, me = S.order.find((r) => r.car === S.us), n = R.neutral(S.t);
-  const loss = PARAMS.loss(S.meta.circuit) * (n === "SC" || n === "VSC" ? ENG.NEUTRAL_RATIO[n] : 1);
-  const can = me && me.status === "racing" && !me.visit && boxLap() < R.total;
-  const g = S.ghost = can && n !== "RED" ? R.rejoin(S.us, S.t, loss) : null;
+  const R = S.R, me = S.order.find((r) => r.car === S.us), n = R.neutral(S.t), caution = n === "SC" || n === "VSC";
+  const loss = caution ? PARAMS.loss(S.meta.circuit) * ENG.NEUTRAL_RATIO[n] : R.stopCost(S.t), stopping = me && me.visit && me.visit.kind === "stop" ? me.visit : null;
+  const can = me && me.status === "racing" && !me.visit && boxLap() < R.total && n !== "RED";
+  const g = S.ghost = can ? R.rejoin(S.us, S.t, loss) : null;
   if (g) g.loss = loss;
-  const gap = (who, el, q) => { set($(who), q ? name(q[0]) + (who === "aheadname" ? " ahead" : " behind") : who === "aheadname" ? "Ahead" : "Behind"); set($(el), q ? `${Math.abs(q[1]).toFixed(1)}s` : "–"); $(el).classList.toggle("tight", !!q && Math.abs(q[1]) < 1.5); };
-  gap("aheadname", "aheadgap", g && g.ahead); gap("behindname", "behindgap", g && g.behind);
-  set($("boxhead"), `If ${name(S.us)} boxes now`);
-  set($("boxout"), !g ? (me && me.visit ? "In the pits now" : me && me.status === "finished" ? `Finished P${me.pos}` : me && me.status === "out" ? "Out of the race" : n === "RED" ? "Race stopped" : S.t < R.t0 + loss ? "Too early to say" : "No stop left to make")
-    : `Out in P${g.place}, ${g.ahead && g.ahead[1] < 1.5 ? `stuck behind ${name(g.ahead[0])}` : "in clear air"}`);
-  $("try").hidden = !can || !S.meta.dry || n === "RED";
-  const nextReal = S.boxes ? [...S.boxes.keys()].some((l) => l >= boxLap()) : DRIVE.realStops(S.race, S.us).some((l) => l >= boxLap());
-  $("staybtn").hidden = !nextReal;
-  if (can) { const l = boxLap(); set($("boxbtn"), l === Math.floor(me.p) + 1 ? "Box this lap" : "Box next lap"); }
-  $("reset").hidden = !S.boxes; $("realkey").hidden = !S.boxes;
-  $("ghostkey").hidden = !g;
-  set($("trynote"), S.boxes ? vsReal(me) : !S.meta.dry ? "Trying your own stops works in dry races only." : lost() ? `The data for this race has no stops or tyres for laps ${lost()}.` : "");
+  const near = g || stopping;
+  const gap = (who, el, q, word) => { set($(who), q ? `${name(q[0])} ${word}` : word === "ahead" ? "Nobody ahead" : "Nobody behind"); set($(el), q ? `${Math.abs(q[1]).toFixed(1)}s` : "–"); $(el).classList.toggle("tight", !!q && Math.abs(q[1]) < NEAR_S); };
+  $("gaps").style.visibility = near ? "" : "hidden";
+  if (near) { gap("aheadname", "aheadgap", near.ahead, "ahead"); gap("behindname", "behindgap", near.behind, "behind"); }
+  set($("boxhead"), stopping ? `${name(S.us)} is in the pits` : `If ${name(S.us)} boxes now`);
+  const traffic = near && near.ahead && near.ahead[1] < NEAR_S ? near.ahead[0] : null;
+  set($("boxout"), stopping ? `Coming out P${stopping.to}, ${traffic ? `behind ${name(traffic)}` : "in clear air"}`
+    : g ? `About P${g.place}, ${traffic ? `likely behind ${name(traffic)}${lapped(traffic, g.p)}` : "likely in clear air"}`
+      : me && me.visit ? "In the pits now" : me && me.status === "finished" ? `Finished P${me.pos}` : !me || me.status === "out" ? "Out of the race"
+        : n === "RED" ? "Race stopped" : S.t < R.t0 + loss ? "Too early to say" : "No time left for a stop");
+  const redLater = R.sim.neutral.some(([, b, k]) => k === "RED" && b > S.t);
+  $("try").hidden = !can || !S.meta.dry || redLater || S.lap < 2 || me.p < 1;
+  const next = can ? nextStop() : null;
+  $("staybtn").hidden = next == null; set($("staybtn"), `Skip the lap ${next} stop`);
+  if (can) set($("boxbtn"), boxLap() === Math.floor(me.p) + 1 ? "Box this lap" : "Box next lap");
+  $("reset").hidden = !S.boxes; $("realkey").hidden = !S.boxes; $("ghostkey").hidden = !g;
+  set($("trynote"), S.boxes ? vsReal(me) : lost() ? `The data for this race has no stops or tyres for laps ${lost()}.` : !S.meta.dry ? "Trying your own stops works in dry races only."
+    : can && redLater ? "This race was stopped by a red flag later on, so other plans can only be tried after it." : g && caution ? "Under a safety car this is a rougher guess." : "");
 }
 const lost = () => { const l = (S.sim.lost || []).map((q) => q[1]).filter((n) => !S.race.laps.includes(n)); return l.length ? `${Math.min(...l)} to ${Math.max(...l)}` : ""; };
+const listed = (l) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`);
 function vsReal(me) {
-  if (!me) return "";
-  const path = S.real.paths[S.us], at = path.timeAt(me.p);
-  const plan = [...S.boxes.keys()], stops = plan.length ? `Our stops: lap ${plan.join(", ")}.` : "No stops planned.";
-  if (S.R === S.real) return stops;
-  const finished = me.status === "finished", real = finished && path.last >= me.p - 1e-6 ? path.timeAt(me.p) : at;
-  if (real == null) return `${stops} The real car hadn't got this far yet.`;
-  const d = (finished ? me.end : S.t) - real;
-  return `${stops} Simulated: ${Math.abs(d) < 0.05 ? "level with" : `${Math.abs(d).toFixed(1)}s ${d < 0 ? "ahead of" : "behind"}`} the real ${name(S.us)}.`;
+  const laps = [...S.boxes.keys()].sort((a, b) => a - b), stops = laps.length ? `Our stops: lap${laps.length > 1 ? "s" : ""} ${listed(laps)}.` : "No stops planned.";
+  if (!me || S.R === S.real) return stops;
+  const path = S.real.paths[S.us], real = path.timeAt(me.p);
+  if (real == null) return `${stops} The real ${name(S.us)} hadn't got this far yet.`;
+  const d = (me.status === "finished" ? me.end : S.t) - real, done = (R) => R.paths[S.us].visits.filter((v) => v.kind === "stop" && v.enter <= S.t).length, k = done(S.R) - done(S.real);
+  const owed = k === 0 || me.status === "finished" ? "" : k > 0 ? ` The real car has made ${k} fewer stop${k > 1 ? "s" : ""} so far.` : ` But the real car has already made ${-k} more stop${k < -1 ? "s" : ""}.`;
+  return `${stops} Simulated: ${Math.abs(d) < 0.05 ? "level with" : `${Math.abs(d).toFixed(1)}s ${d < 0 ? "ahead of" : "behind"}`} the real ${name(S.us)}.${owed}`;
 }
 
 let stopKey = "";
@@ -246,13 +267,15 @@ function stopList() {
   const key = `${S.R === S.real}|${S.us}|${seen.length}|${live.length}|${S.meta.file}|${S.boxes ? [...S.boxes.keys()] : ""}`;
   if (key !== stopKey) {
     stopKey = key;
+    // where nearly every stop would come out slow, the estimate is off, not the crews: leave it out
+    const guesses = S.real.stops.filter((v) => v.kind === "stop" && !v.stillKnown).map((v) => v.still), fuzzy = guesses.length > 3 && SIM.median(guesses) > 4;
     $("stops").innerHTML = seen.length ? seen.map((v) => {
-      const on = v.exit > S.t, up = v.from - v.to, ahead = v.ahead && v.ahead[1] < 3 ? `${v.ahead[1].toFixed(1)}s behind ${esc(name(v.ahead[0]))}` : "in clear air";
+      const on = v.exit > S.t, up = v.from - v.to, ahead = v.ahead && v.ahead[1] < NEAR_S ? `${v.ahead[1].toFixed(1)}s behind ${esc(name(v.ahead[0]))}` : "in clear air";
       const dot = (c) => `<i style="--tc:${tyreVar(c)}"></i>`;
       return `<button type="button" class="stop${on ? " live" : ""}${v.car === S.us ? " us" : ""}" style="--team:${team(v.car)}" data-id="${S.R.stops.indexOf(v)}" title="Watch this stop">
         <span class="c"></span><span class="who"><b>${esc(name(v.car))}</b>${dot(v.off[0])}${on ? "" : dot(v.on[0])}<small>lap ${v.lap}${v.simulated ? ", simulated" : ""}</small></span>
-        <span class="s">${on ? "" : v.kind === "long" ? "long stop" : `${v.stillKnown ? "" : "about "}${v.still.toFixed(1)}s`}</span>
-        <span class="d">${on ? `In from P${v.from}` : v.kind === "long" ? `P${v.from} to P${v.to}` : `P${v.from} to P${v.to}, out ${ahead}`}</span><span class="l">${on ? "" : `${v.lane.toFixed(1)}s in the lane`}</span></button>`;
+        <span class="s">${on ? "" : v.kind === "long" ? "long stop" : !v.stillKnown && fuzzy ? "" : `${v.stillKnown ? "" : "about "}${v.still.toFixed(1)}s`}</span>
+        <span class="d">${on ? `In from P${v.from}` : v.kind === "long" ? `P${v.from} to P${v.to}` : `P${v.from} to P${v.to}, out ${ahead}${v.still > 8 ? ". Includes a penalty or repair" : ""}`}</span><span class="l">${on ? "" : `${v.lane.toFixed(1)}s in the lane`}</span></button>`;
     }).join("") : '<p class="none">Nobody has stopped yet.</p>';
     $("stops").querySelectorAll(".stop").forEach((b) => b.addEventListener("click", () => { seek(S.R.stops[+b.dataset.id].enter - 4); play(true); }));
   }
@@ -342,12 +365,15 @@ function buildScene() {
 }
 // the pit visit a car is on, from just before the entry line to just after the exit line
 const pitting = (car, t) => S.R.paths[car].visits.find((v) => t > v.enter - 2.5 && t < v.exit + 4) || null;
-const labelSide = new Map();
+const labels = new Map(); // where each name sits beside its car
 function drawMap(dt) {
   const canvas = $("map"), [g, W, H] = fit(canvas);
   if (!scene || Math.abs(scene.W - W) > 2 || Math.abs(scene.H - H) > 2) buildScene();
   const R = S.R, T = R.track, t = S.t, follow = S.cam === "follow", me = R.paths[S.us].progress(t), hero = scene.point(me);
-  const want = follow ? { x: hero.x, y: hero.y, k: Math.max(0.62, scene.k * 2.6) } : { x: scene.cx, y: scene.cy, k: scene.k };
+  const look = scene.look || (scene.look = { x: hero.tx, y: hero.ty }), turnIn = snap ? 1 : 1 - Math.exp(-dt * 2); // look up the road, turning slowly
+  look.x = lerp(look.x, hero.tx, turnIn); look.y = lerp(look.y, hero.ty, turnIn);
+  const zoom = Math.max(0.62, scene.k * 2.6);
+  const want = follow ? { x: hero.x + look.x * W * 0.2 / zoom, y: hero.y + look.y * H * 0.2 / zoom, k: zoom } : { x: scene.cx, y: scene.cy, k: scene.k };
   const lift = W < 520 ? 38 : 16, v = scene.at || (scene.at = { ...want }), e = snap ? 1 : 1 - Math.exp(-dt * 5);
   v.k = lerp(v.k, want.k, e); const e2 = follow && Math.abs(v.k / want.k - 1) < 0.02 ? 1 - (1 - e) ** 3 : e;
   v.x = lerp(v.x, want.x, e2); v.y = lerp(v.y, want.y, e2);
@@ -360,7 +386,7 @@ function drawMap(dt) {
   const lk = Math.round(pitOff * 10); if (!scene.lanes.has(lk)) { if (scene.lanes.size > 40) scene.lanes.clear(); scene.lanes.set(lk, scene.lane(pitOff)); }
   const lane = scene.lanes.get(lk);
   g.save(); g.translate(0, 7 / k); stroke(scene.road, "rgba(0,0,0,.35)", road + 10); g.restore();
-  stroke(lane, C.box, road * 0.55 + 3); stroke(lane, "#33393b", road * 0.55);
+  stroke(lane, R.paths[S.us].visit(t) ? C.box : "#98a4a3", road * 0.55 + 3); stroke(lane, "#33393b", road * 0.55);
   stroke(scene.road, "#cfd8d6", road + 3);
   g.lineCap = "butt"; stroke(scene.kerbs, "#f1f4f3", road + 6); stroke(scene.kerbs, "#c5322f", road + 6, [6, 6]); g.lineCap = "round"; g.setLineDash([]);
   stroke(scene.road, "#24292b", road);
@@ -381,24 +407,24 @@ function drawMap(dt) {
   // trains: road between cars less than a second apart
   const racing = cars.filter((c) => !c.visit && R.status(c.car, t) === "racing").map((c) => ({ ...c, f: T.toClock(c.p - Math.floor(c.p)) })).sort((x, y) => x.f - y.f);
   if (t > R.t0 + 20 && !R.neutral(t)) {
-    g.strokeStyle = C.caution; g.globalAlpha = 0.5; g.lineWidth = road; g.lineCap = "round";
+    const near = new Path2D(); let last = null;
     racing.forEach((c, i) => {
       const n = racing[(i + 1) % racing.length], gap = (n.f - c.f + T.lapS) % T.lapS;
       if (n === c || gap > 1) return;
-      const span = (n.p - c.p - Math.floor(n.p - c.p)); g.beginPath();
-      for (let j = 0; j <= 6; j++) { const q = scene.point(c.p + span * j / 6); j ? g.lineTo(X(q), Y(q)) : g.moveTo(X(q), Y(q)); }
-      g.stroke();
+      const span = n.p - c.p - Math.floor(n.p - c.p);
+      for (let j = 0; j <= 6; j++) { const q = scene.point(c.p + span * j / 6); j || last === c.car ? near.lineTo(X(q), Y(q)) : near.moveTo(X(q), Y(q)); }
+      last = n.car;
     });
-    g.globalAlpha = 1;
+    g.lineCap = "round"; g.strokeStyle = C.caution; g.lineWidth = road + 9; g.stroke(near); g.strokeStyle = "#3a3520"; g.lineWidth = road - 1; g.stroke(near);
   }
   // where a stop now would put us
   let ghostTag = null;
   if (S.ghost) {
     const now = R.rejoin(S.us, t, S.ghost.loss);
     if (now) {
-      const q = scene.point(now.p), x = X(q), y = Y(q), out = -T.pitSide * 24;
+      const q = scene.point(now.p), x = X(q), y = Y(q);
       drawCar(g, x, y, Math.atan2(q.ty, q.tx), len, null, { outline: C.box, dash: true, fill: "rgba(255,107,26,.28)" });
-      ghostTag = [x + q.ty * out * 1.5, y - q.tx * out];
+      ghostTag = { x, y, nx: q.ty, ny: -q.tx };
     }
   }
   if (S.boxes && S.R !== S.real && S.real.status(S.us, t) === "racing") { // the car as it really raced
@@ -416,20 +442,34 @@ function drawMap(dt) {
     }
     drawCar(g, c.x, c.y, c.angle, c.car === S.us ? len * 1.12 : len, team(c.car), { halo: c.car === S.us ? "rgba(20,201,176,.45)" : null });
   }
-  // names: ours first, then cars in the pits, then by place. A name with no room is left out
-  const placed = ghostTag ? [ghostTag, [ghostTag[0] - 16, ghostTag[1]], [ghostTag[0] + 16, ghostTag[1]]] : [];
-  if (ghostTag) tag(g, ...ghostTag, "Box now", { bg: C.box, bar: C.box, ink: "#1c0a00" });
+  // names: ours first, then where we'd rejoin, cars in the pits, and the rest by place.
+  // A name keeps its side of the road while it can, and slides rather than jumps
+  const placed = [], now = performance.now();
   const order = [...cars].sort((x, y) => (y.car === S.us) - (x.car === S.us) || !!y.visit - !!x.visit || (pos.get(x.car) || 99) - (pos.get(y.car) || 99));
+  if (ghostTag) order.splice(1, 0, { ...ghostTag, car: "ghost", text: `P${S.ghost.place} if we box`, half: 46 });
   for (const c of order) {
-    const sides = [labelSide.get(c.car) || -T.pitSide, -(labelSide.get(c.car) || -T.pitSide)], d = road / 2 + 17;
-    for (const [s, m] of [[sides[0], 1], [sides[1], 1], [sides[0], 1.9], [sides[1], 1.9]]) {
-      const x = c.x + c.nx * s * d * m * 1.15, y = c.y + c.ny * s * d * m;
-      if (x < 20 || x > W - 20 || y < 12 || y > H - 12 || placed.some((q) => Math.abs(q[0] - x) < 40 && Math.abs(q[1] - y) < 19)) continue;
-      placed.push([x, y]); labelSide.set(c.car, s);
-      if (m > 1) { g.strokeStyle = "rgba(233,245,243,.4)"; g.lineWidth = 1; g.beginPath(); g.moveTo(c.x + c.nx * s * road * 0.6, c.y + c.ny * s * road * 0.6); g.lineTo(x, y); g.stroke(); }
-      tag(g, x, y, c.car, c.car === S.us ? { bg: C.us, ink: "#04211d", bar: team(c.car), size: 13 } : {});
-      break;
+    const L = labels.get(c.car) || { side: -T.pitSide, blocked: 0, alpha: 0 }, half = c.half || 21; labels.set(c.car, L);
+    const spot = (s, m) => {
+      const d = (road / 2 + 8 + Math.abs(c.nx) * half + Math.abs(c.ny) * 10) * m, x = c.x + c.nx * s * d, y = c.y + c.ny * s * d;
+      if (x < half || x > W - half || y < 12 || y > H - 12) return null;
+      if (placed.some((q) => Math.abs(q[0] - x) < q[2] + half && Math.abs(q[1] - y) < 19)) return null;
+      if (cars.some((q) => q.car !== c.car && Math.abs(q.x - x) < half + 5 && Math.abs(q.y - y) < 15)) return null;
+      return [x, y];
+    };
+    let at = spot(L.side, 1) || spot(L.side, 1.7);
+    if (at) L.blocked = 0;
+    else {
+      L.blocked = L.blocked || now;
+      if (snap || now - L.blocked > 400) { at = spot(-L.side, 1) || spot(-L.side, 1.7); if (at) { L.side = -L.side; L.blocked = 0; } }
     }
+    const fresh = snap || L.dx == null || L.alpha <= 0;
+    if (at) { const e3 = fresh ? 1 : 1 - Math.exp(-dt * 10); L.dx = lerp(L.dx || 0, at[0] - c.x, e3); L.dy = lerp(L.dy || 0, at[1] - c.y, e3); placed.push([at[0], at[1], half]); }
+    L.alpha = snap ? +!!at : clamp(L.alpha + (at ? dt : -dt) / 0.15, 0, 1);
+    if (L.alpha <= 0 || L.dx == null) continue;
+    const x = c.x + L.dx, y = c.y + L.dy; g.globalAlpha = L.alpha;
+    if (c.text || Math.hypot(L.dx, L.dy) > road / 2 + 44) { g.strokeStyle = c.text ? C.box : "rgba(233,245,243,.4)"; g.lineWidth = 1; g.beginPath(); g.moveTo(c.x + c.nx * L.side * road * 0.5, c.y + c.ny * L.side * road * 0.5); g.lineTo(x, y); g.stroke(); }
+    tag(g, x, y, c.text || c.car, c.text ? { bg: "rgba(8,12,13,.92)", bar: C.box, ink: C.box } : c.car === S.us ? { bg: C.us, ink: "#04211d", bar: team(c.car), size: 13 } : {});
+    g.globalAlpha = 1;
   }
   scene.cars = cars;
 }
@@ -445,7 +485,7 @@ $("map").addEventListener("click", (e) => { const c = nearest(e); if (c) setUs(c
 $("map").addEventListener("pointermove", (e) => {
   const c = nearest(e), tip = $("tip"); $("map").style.cursor = c ? "pointer" : "";
   tip.classList.toggle("on", !!c); if (!c) return;
-  const r = S.order.find((q) => q.car === c.car), [ty, age] = tyreNow(c.car, c.p);
+  const r = S.order.find((q) => q.car === c.car), [ty, age] = S.R.tyre(c.car, S.t);
   tip.innerHTML = `<b>${esc(name(c.car))}, P${r ? r.pos : "–"}</b>${esc((S.sim.cars[c.car] || [""])[0] || "")}<br>${ty ? `${esc(ty.toLowerCase())}, ${Math.round(age)} laps old` : ""}<br>Click to make this our car`;
   tip.style.left = `${Math.min(innerWidth - 220, e.clientX + 14)}px`; tip.style.top = `${e.clientY + 14}px`;
 });
@@ -462,7 +502,7 @@ function drawPits() {
   // road and lane
   g.fillStyle = "#24292b"; g.fillRect(0, roadY - roadH / 2, W, roadH);
   const lanePath = () => { g.beginPath(); for (let i = 0; i <= 60; i++) { const m = lerp(-a - before * 0.55, b + after * 0.42, i / 60); i ? g.lineTo(X(m), laneAt(m)) : g.moveTo(X(m), laneAt(m)); } };
-  g.lineJoin = "round"; g.lineCap = "butt"; g.strokeStyle = C.box; g.lineWidth = laneH + 3; lanePath(); g.stroke(); g.strokeStyle = "#33393b"; g.lineWidth = laneH; lanePath(); g.stroke();
+  g.lineJoin = "round"; g.lineCap = "butt"; g.strokeStyle = R.paths[S.us].visit(t) ? C.box : "#98a4a3"; g.lineWidth = laneH + 3; lanePath(); g.stroke(); g.strokeStyle = "#33393b"; g.lineWidth = laneH; lanePath(); g.stroke();
   g.fillStyle = "#24292b"; g.fillRect(0, roadY - roadH / 2 + 2, W, roadH - 2);
   g.fillStyle = "#cfd8d6"; g.fillRect(0, roadY - roadH / 2 - 2, W, 2); g.fillRect(X(-a), roadY + roadH / 2, X(b) - X(-a), 2);
   // garages, one per team
@@ -471,8 +511,8 @@ function drawPits() {
   for (const [x, tm] of gw) {
     const [, col] = Object.values(S.sim.cars).find((c) => c[0] === tm); const w = step - 5;
     g.fillStyle = "rgba(8,12,13,.75)"; g.fillRect(x - w / 2, boxY + 26, w, H - boxY - 26); g.fillStyle = "#" + col; g.fillRect(x - w / 2, boxY + 26, w, 4);
-    const label = shortTeam(tm); g.font = `500 12px ${FONT}`; g.fillStyle = C["ink-2"];
-    if (g.measureText(label).width < w - 2) g.fillText(label, x, Math.min(H - 9, boxY + 41));
+    const label = shortTeam(tm); g.font = `500 ${step < 34 ? 10 : 12}px ${FONT}`; g.fillStyle = C["ink-2"];
+    if (step < 24 ? tm === (S.sim.cars[S.us] || [])[0] : g.measureText(label).width < w - 2) g.fillText(label, x, Math.min(H - 9, boxY + 41));
   }
   // start line and signs
   for (let i = 0; i < 8; i++) for (let j = 0; j < 2; j++) { g.fillStyle = (i + j) % 2 ? "#fff" : "#0b1012"; g.fillRect(X(0) - 4 + j * 4, roadY - roadH / 2 + i * roadH / 8, 4, roadH / 8); }
@@ -492,7 +532,7 @@ function drawPits() {
     if (c.v && c.v.kind !== "through") { // swing into the box and out again
       const near = Math.min(clamp((t - c.v.halt + 1.2) / 1.2, 0, 1), clamp((c.v.go + 1.2 - t) / 1.2, 0, 1)); y += near * near * (3 - 2 * near) * 20; still = t >= c.v.halt && t <= c.v.go;
     }
-    const [comp] = tyreNow(c.car, c.v && t < (c.v.halt + c.v.go) / 2 ? c.v.lap - 1 : c.v ? c.v.lap : c.p);
+    const [comp] = R.tyre(c.car, t);
     drawCar(g, x, y, 0, len, team(c.car), { halo: c.car === S.us ? "rgba(20,201,176,.5)" : null, tyre: tyreVar(comp) });
     const opt = c.car === S.us ? { bg: C.us, ink: "#04211d", bar: team(c.car) } : {};
     if (still) { // the stop clock
@@ -503,7 +543,12 @@ function drawPits() {
     } else tags.push([x, y, c, opt]);
   }
   const put = [];
-  for (const [x, y, c, opt] of tags.reverse()) { const ty = c.v ? y + 21 : y - 27; if (put.some((q) => Math.abs(q[0] - x) < 38 && Math.abs(q[1] - ty) < 14)) continue; put.push([x, ty]); tag(g, clamp(x, 22, W - 22), ty, c.car, opt); }
+  for (const [x, y, c, opt] of tags.reverse()) {
+    const text = c.v && c.car === S.us && c.v.kind === "stop" ? `${c.car}  ${(t - c.v.enter).toFixed(1)}s in lane` : c.car, half = text === c.car ? 20 : 58;
+    const ty = (c.v ? [y + 21, y - 21] : [y - 27]).find((v) => !put.some((q) => Math.abs(q[0] - x) < q[2] + half && Math.abs(q[1] - v) < 14));
+    if (ty == null) continue;
+    put.push([x, ty, half]); tag(g, clamp(x, half + 2, W - half - 2), ty, text, opt);
+  }
 }
 const shortTeam = (t) => ({ "Red Bull Racing": "RBR", "Aston Martin": "AMR", "Haas F1 Team": "HAA", "Alfa Romeo": "ALF", "AlphaTauri": "ALT", "RB": "RB", "Kick Sauber": "SAU", "Racing Bulls": "RB", McLaren: "MCL", Ferrari: "FER", Mercedes: "MER", Williams: "WIL", Alpine: "ALP", Audi: "AUD", Cadillac: "CAD" }[t] || t.slice(0, 3).toUpperCase());
 
