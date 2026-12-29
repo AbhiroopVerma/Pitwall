@@ -1,4 +1,7 @@
 /* The pit wall page: running order, the call and its two choices, the road, and the race strip. */
+/* One car chasing another, set beside the call. Sizes are in vw so the cars stay there at any width. */
+.cockpit .bg { background: url(chase.jpg) 23vw -1vw / 98vw auto no-repeat var(--base); }
+.cockpit .bg::after { background: linear-gradient(90deg, var(--base) 23vw, rgba(11, 16, 18, .72) 48vw, rgba(11, 16, 18, .12) 82vw), linear-gradient(180deg, transparent 34vw, var(--base) 58vw); }
 .racebtn { margin-left: auto; display: flex; align-items: center; gap: 22px; text-align: left; padding: 6px 14px; background: var(--glass); }
 .racebtn b { display: block; font-weight: 600; font-size: 16px; line-height: 1.25; }
 .racebtn small { color: var(--ink-2); font-size: 13px; }
@@ -40,14 +43,14 @@ tr.us .tag { color: inherit; }
 .decide.held .board { animation: heldout .45s cubic-bezier(.2, 1.3, .4, 1); }
 @keyframes heldout { from { transform: translateX(-40px) rotate(-3deg); } }
 .say { min-width: 0; text-shadow: 0 1px 14px rgba(0, 0, 0, .6); }
-.say h1 { font-size: clamp(28px, 3vw, 42px); line-height: 1.1; font-weight: 600; font-stretch: 100%; text-wrap: balance; }
+.say h1 { font-size: clamp(28px, 3vw, 42px); line-height: 1.1; font-weight: 600; font-stretch: 100%; text-wrap: balance; max-width: 15em; }
 .say p { font-size: 18px; margin-top: 8px; max-width: 58ch; }
 .note { margin-top: 10px; font-size: 15px; max-width: 66ch; min-height: 28px; color: var(--ink-2); }
 .note .link { margin-left: 6px; }
 
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .choice { display: flex; flex-direction: column; gap: 10px; padding: 12px 18px 16px; border-radius: var(--radius); border: 2px solid var(--line);
-  background: var(--glass); -webkit-backdrop-filter: blur(20px) saturate(135%); backdrop-filter: blur(20px) saturate(135%); }
+  background: var(--glass); -webkit-backdrop-filter: blur(14px) saturate(135%); backdrop-filter: blur(14px) saturate(135%); }
 .chead { display: flex; align-items: baseline; justify-content: space-between; }
 .choice h2 { font-size: 22px; font-weight: 600; }
 .rec { display: none; font-size: 14px; font-weight: 600; }
@@ -138,7 +141,7 @@ kbd { font: inherit; font-size: 13px; font-weight: 500; border: 1px solid curren
 
 /* ---- the working ---- */
 .morebtn { display: block; margin: 18px auto 0; background: var(--glass); }
-.grid.more { margin-top: 14px; display: grid; gap: 14px; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-areas:
+.grid.more { margin-top: 14px; display: grid; align-items: start; gap: 14px; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-areas:
     "call call call call call call gap gap gap uc uc uc"
     "fin fin fin fin fin fin fin friv friv friv friv friv"
     "us us us them them them opts opts opts opts opts opts"
@@ -199,6 +202,8 @@ kbd { font: inherit; font-size: 13px; font-weight: 500; border: 1px solid curren
   .dockside { justify-items: end; }
 }
 @media (max-width: 620px) {
+  .cockpit .bg { background: url(chase.jpg) 60% 0 / auto 150vw no-repeat var(--base); }
+  .cockpit .bg::after { background: linear-gradient(180deg, rgba(11, 16, 18, .7), rgba(11, 16, 18, .8) 80vw, var(--base) 145vw); }
   .racebtn { width: 100%; justify-content: space-between; margin: 0; }
   .advice { flex-direction: column; align-items: stretch; gap: 14px; }
   .board { width: 100%; }
@@ -207,6 +212,10 @@ kbd { font: inherit; font-size: 13px; font-weight: 500; border: 1px solid curren
   .live { width: 84px; font-size: 14px; }
   .speed { font-size: 0; } .speed select { font-size: 14px; }
   .dockside .link { font-size: 13px; }
+  .play { width: 44px; height: 44px; } .controls { gap: 6px; }
+  .dock { grid-template-columns: minmax(0, 1fr) auto; padding: 8px 10px; } .names { font-size: 11px; }
+  .facts { gap: 4px 24px; } .tyres { margin-left: 0; }
+  main { padding-bottom: 8px; }
   kbd { display: none; }
   .roles { grid-template-columns: 1fr; }
   .limit { font-size: 13px; }

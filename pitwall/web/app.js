@@ -227,6 +227,7 @@ function schedule() {
   S.timer = setTimeout(nextLap, delayFor(S.lap));
 }
 function nextLap() {
+  if (S.lap >= S.last) { pause(); return; } // the slider got here first
   // never run past a lap whose call is still being worked out: it might be "box"
   if (S.log && !S.field.has(S.lap) && !S.fieldError) { S.waitingFor = S.lap; return; }
   setLap(S.lap + 1); schedule();
@@ -344,7 +345,8 @@ function renderDetail(x) {
   }
   $("ucbig").style.fontSize = $("ucbig").textContent.length > 6 ? "24px" : "";
   $("kd").textContent = `${d.d_us.toFixed(2)}s/lap`;
-  $("kpass").textContent = `${pct(x.circuit.pass_equal)}/lap, or on tyres 10 laps fresher ${pct(x.circuit.pass_10_fresher)}`;
+  $("kpass").textContent = `${pct(x.circuit.pass_equal)} a lap`;
+  $("kpass10").textContent = `${pct(x.circuit.pass_10_fresher)} a lap`;
   $("kfollow").textContent = d.followed ? `${d.followed}` : "0";
 
   renderCar($("carus"), d.us, "Us", x.norms, d.d_us);
@@ -409,8 +411,8 @@ function renderOptions(d, pick) {
   }).join("");
   document.querySelectorAll(".opt").forEach((el) => {
     const [n, a, b, t] = el.dataset.tip.split("|");
-    tipOn(el, () => `<b>${n}</b><div class="row"><span>P(ahead at flag)</span><span>${a}</span></div>
-      <div class="row"><span>P(ahead after cycle)</span><span>${b}</span></div><div class="row"><span>Rejoin</span><span>${t}</span></div>`);
+    tipOn(el, () => `<b>${n}</b><div class="row"><span>Ahead at the flag</span><span>${a}</span></div>
+      <div class="row"><span>Ahead after the pit cycle</span><span>${b}</span></div><div class="row"><span>Rejoin</span><span>${t}</span></div>`);
   });
 }
 
@@ -460,7 +462,7 @@ function renderFieldGame() {
   $("fpos").textContent = over ? `L${race.laps_total}` : pos ? `P${pos}` : "–";
   $("ftyre").innerHTML = !pos ? "–" : comp === "?" ? "Pit" : `<span class="tyre ${tyreLetter(comp)}">${tyreLetter(comp)}</span>${age}`;
   const canBox = !!(d && d.laps.length), choose = !!S.log && !over && !!pos && (!d || canBox);
-  $("ask").hidden = !choose; $("after").hidden = !over;
+  $("ask").hidden = !choose; $("after").hidden = !over; $("road").hidden = over;
   renderNote();
   if (over) return renderFlag();
   $("boxedtext").textContent = `Box on lap ${S.lap + 1}`;
@@ -540,7 +542,7 @@ function renderNote() {
     const gap = ahead && race.at("line", S.lap, us) - race.at("line", S.lap, ahead);
     text = `You boxed on lap ${k.lap} for ${tyreName(k.compound)}. We were P${k.was}, now P${pos}` + (S.lap === k.lap ? ", still in the pits." : ahead ? `, ${gap.toFixed(1)}s behind ${name(ahead)}.` : ", leading.");
   } else if (fresh) text = `You stayed out on lap ${k.lap}. ${pos === k.was ? `Still P${pos}` : `We were P${k.was}, now P${pos}`}.`;
-  else if (!L.done.length && !over) text = S.playing ? "The race holds when Pitwall wants a stop, and you choose." : "Press play. The race holds when Pitwall wants a stop, and you choose.";
+  else if (!L.done.length && !over && !unanswered() && !$("ask").hidden) text = S.playing ? "The race holds when Pitwall wants a stop, and you choose." : "Press play. The race holds when Pitwall wants a stop, and you choose.";
   else if (simulated() && !over && race.age[us][race.idx.get(S.lap)] > ENG.liveNorm(race, PARAMS, race.at("compound", S.lap, us), S.lap))
     text = "These tyres are older than anyone normally runs here, so our pace is a guess.";
   $("notetext").textContent = text;
@@ -554,7 +556,7 @@ function renderFlag() {
     const l = r.stopLaps(us, r.laps_total);
     return l.length ? `stopping on lap${l.length > 1 ? "s" : ""} ${l.join(" and ")}` : "without stopping";
   };
-  $("roadplot").innerHTML = ""; $("roadsay").textContent = "The race is over."; $("fnash").textContent = "\u00a0";
+  $("fnash").textContent = "\u00a0";
   $("frivals").querySelector("tbody").innerHTML = "";
   if (race.lastLap(us, race.laps_total) < race.laps_total - 3 && !position(S.lap)) {
     setBoard("wait", "OUT", `${name(us)} didn't finish`, `The last lap was ${race.lastLap(us, S.lap)}.`); return;
@@ -657,7 +659,7 @@ function drawHistory() {
   const really = S.log ? DRIVE.realStops(S.real, sm.us).filter((l) => !stops.us.includes(l)) : [];
   sm.rows.forEach((r) => {
     if (r.lap + 1 > S.lap) return;
-    r.events.forEach((e) => log.push(`Lap ${r.lap + 1}: ${e}`));
+    r.events.forEach((e) => log.push(`Lap ${r.lap + 1}: ${e === "SC/VSC" ? "safety car" : e}`));
     if (really.includes(r.lap + 1)) log.push(`Lap ${r.lap + 1}: the real ${sm.us} boxed here, we didn't`);
   });
   if (S.lap >= S.last) {
@@ -673,7 +675,7 @@ function drawHistory() {
 function drawStrip() {
   const sm = S.summary, race = S.eng.race, box = $("timeline"), differs = simulated();
   const rows = [["Calls"], [name(sm.us), race, sm.us], ...(differs ? [["Real life", S.real, sm.us]] : []), [name(sm.them), race, sm.them]];
-  const rh = 18, H = rows.length * rh;
+  const rh = innerWidth < 620 ? 12 : 18, H = rows.length * rh;
   $("stripnames").innerHTML = rows.map(([n]) => `<span>${esc(n)}</span>`).join("");
   $("strip").style.height = `${H}px`;
   const W = box.clientWidth || 600, X = (lap) => 2 + (lap - S.first) / (S.last - S.first) * (W - 4), step = X(3) - X(2);
@@ -695,7 +697,7 @@ function drawStrip() {
       const x0 = Math.max(0, X(from)), x1 = X(to), comp = r.at("compound", Math.max(from + 1, 1), c);
       if (x1 - x0 < 1) { from = to; return; }
       el("rect", { x: x0 + (from >= S.first ? 1.5 : 0), y, width: Math.max(1, x1 - x0 - 1.5), height: rh - 6, fill: tyreVar(comp) }, svg);
-      if (from >= S.first && x1 - x0 > 30) { const t = el("text", { x: x0 + 5, y: y + 10 }, svg); t.textContent = from; }
+      if (rh > 12 && from >= S.first && x1 - x0 > 30) { const t = el("text", { x: x0 + 5, y: y + 10 }, svg); t.textContent = from; }
       from = to;
     });
   });

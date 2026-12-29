@@ -79,7 +79,7 @@
       </div>
     </section>
 
-    <section class="road glass" aria-label="Where we would come out">
+    <section class="road glass" id="road" aria-label="Where we would come out">
       <div class="roadhead"><h2 id="roadhead">If we box now, we come out here</h2>
         <label class="limit" id="limitrow">Never box if more than <select id="limit"><option value="">any number of</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option></select> cars would jump us</label></div>
       <div class="plot" id="roadplot"></div>
@@ -120,7 +120,7 @@
       <div class="callword" id="callword">Load a race</div>
       <div class="callwhy" id="callwhy">Pick a race and two cars, then press play.</div>
       <div class="callstats">
-        <div><span>P(ahead at flag)</span><b id="pbest">–</b></div>
+        <div><span>Ahead at the flag</span><b id="pbest">–</b></div>
         <div><span>If we stay out</span><b id="pwait">–</b></div>
         <div><span>After the pit cycle</span><b id="pcycle">–</b></div>
       </div>
@@ -144,8 +144,9 @@
       <div class="meterlabel" id="ucmeterlabel">&nbsp;</div>
       <dl class="kv">
         <dt>New set worth</dt><dd id="kd">–</dd>
-        <dt>Passing here, equal tyres</dt><dd id="kpass">–</dd>
-        <dt>Laps followed without passing</dt><dd id="kfollow">–</dd>
+        <dt>Passing chance, equal tyres</dt><dd id="kpass">–</dd>
+        <dt>On tyres 10 laps fresher</dt><dd id="kpass10">–</dd>
+        <dt>Laps stuck behind</dt><dd id="kfollow">–</dd>
       </dl>
     </article>
     <article class="glass card chart finishchart">
@@ -161,12 +162,12 @@
     <article class="glass card car" id="carus"></article>
     <article class="glass card car" id="carthem"></article>
     <article class="glass card options">
-      <div class="label">Options, ranked by P(ahead at the flag)</div>
+      <div class="label">Options, ranked by the chance we finish ahead</div>
       <div id="options" class="opts"></div>
       <div class="legend"><span class="sw box"></span>box options <span class="sw stay"></span>stay out <span class="sw thin"></span>after the pit cycle</div>
     </article>
     <article class="glass card chart winchart">
-      <div class="label">P(ahead at the flag), lap by lap</div>
+      <div class="label">Chance we finish ahead, lap by lap</div>
       <div class="legend"><span class="sw box"></span>Box this lap <span class="sw stay"></span>Stay out <span class="sw mark us"></span>our stop <span class="sw mark them"></span>rival stop</div>
       <div class="plot" id="winplot"></div>
     </article>

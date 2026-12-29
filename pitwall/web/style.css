@@ -37,15 +37,13 @@ body { color: var(--ink); background: var(--base); -webkit-font-smoothing: antia
 h1, h2, h3, p, dl, dd { margin: 0; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-/* ---- the photo behind everything, darkened where text sits ---- */
-.bg { position: fixed; inset: 0; z-index: -1; background: url(pitlane.jpg) 60% 40% / cover no-repeat, linear-gradient(115deg, #0b1012, #2a3436 60%, #6b4a35); }
-.bg::after { content: ""; position: absolute; inset: 0;
-  background: linear-gradient(180deg, rgba(11, 16, 18, .55), rgba(11, 16, 18, .3) 30%, rgba(11, 16, 18, .82)); }
-.reportpage .bg::after { background: rgba(11, 16, 18, .72); }
+/* ---- the photo behind everything, darkened where text sits (credit in PHOTO.md) ---- */
+.bg { position: fixed; inset: 0; z-index: -1; background: url(track.jpg) 50% 40% / cover no-repeat var(--base); }
+.bg::after { content: ""; position: absolute; inset: 0; background: rgba(11, 16, 18, .72); }
 
 /* ---- smoked glass ---- */
 .glass { background: var(--glass); border: 1px solid var(--line); border-radius: var(--radius);
-  -webkit-backdrop-filter: blur(20px) saturate(135%); backdrop-filter: blur(20px) saturate(135%); }
+  -webkit-backdrop-filter: blur(14px) saturate(135%); backdrop-filter: blur(14px) saturate(135%); }
 @media (prefers-reduced-transparency: reduce) { .glass { background: #131a1c; -webkit-backdrop-filter: none; backdrop-filter: none; } }
 
 /* ---- controls ---- */
