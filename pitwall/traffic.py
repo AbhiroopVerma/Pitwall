@@ -11,7 +11,8 @@ its maths for every pair of cars and adds what a single rival cannot show:
 
        s_i(q)  ~  prior_i(q) * exp(beta * gamma^(q - t - 1) * [places_i(q) - average])
 
-   prior is the stop hazard fitted on real races; places_i(q) is that car's own expected places
+   prior is how real cars stop, reactions to safety cars and to neighbours that box
+   included (Game._hazards); places_i(q) is that car's own expected places
    if it boxes at q while everyone else plays s. beta = 0 is the 1v1 engine's rival, a large
    beta is a perfectly rational one, and gamma discounts laps further ahead. The s that
    reproduces itself is the equilibrium (a quantal response equilibrium: Nash with noise).
@@ -35,8 +36,9 @@ REACH_S = 8.0        # cars up to this far ahead of our rejoin point can be caug
 MAX_QUEUE = 6        # cars cleared one by one; anything beyond is too far to matter
 QUEUE_LAPS = 6       # laps after the out-lap over which traffic is priced
 RACING_S = 15.0      # cars this close once every owed stop is paid are in the game
-COVER_S = 5.0        # the cover response was fitted on cars within this gap
+COVER_S = 5.0        # a car this close to one that boxes may answer
 NEVER = 0            # a stop lap that means "does not stop again"
+REACT = ("one", "worn", "offset", "short", "late", "must", "sc_new", "sc_2nd", "undercut", "ahead_boxed")
 MAX_TRAIN = 10       # longest train tried when looking for the break-even
 
 _NODES = np.array([x for x, _ in _GH])
@@ -173,9 +175,13 @@ class Game:
         self.longest = max(live_norm(race, p, c, t) for c in DRY)
         self.offset = field_offset(race, p, t)
         self.field = field_at(race, t)
+        # laps in a row under a safety car (or VSC), and who boxed at the end of this one
+        self.neutral_run = 0
+        while bool(race.neutral.get(t - self.neutral_run, False)):
+            self.neutral_run += 1
+        self.boxed = [c for c in race.running(t) if race.pit_in.at[t, c] and race.has(c, t - 1)]
         states = {c: car_state(race, c, t, p) for c in race.running(t)}
         self.players = {c: self._player(s) for c, s in states.items() if s is not None}
-        self._cover_real_stops()
         self._costs: dict = {}
         self._grids: dict = {}
         self._pairs: dict = {}
@@ -190,10 +196,43 @@ class Game:
         return np.where(laps == NEVER, 0.0, self.p.again_cost * self.loss * _sigmoid(b[0] + b[1] * x))
 
     # -- each car's own choices --------------------------------------------------------
+    def stop_features(self, s: CarState, n: int) -> np.ndarray:
+        """[lap t+1, t+2, ...; REACT] what a car owing a stop looks at when it decides to box.
+
+        A safety car or a neighbour that just boxed moves the next lap only."""
+        k, now = np.arange(n), np.arange(n) == 0
+        norm, left = live_norm(self.race, self.p, s.compound, self.t), self.race.laps_total - self.t
+        must = len(self.race.compounds_used(s.code, self.t)) < 2 and not s.stops
+        behind, ahead = self._boxed_near(s)
+        cols = {"one": 1.0,
+                "worn": np.minimum((s.age + k) / norm, 1),
+                "offset": self.offset,                                              # this race so far
+                "short": np.clip((s.age - 1 + left) / norm - 1, 0, 0.3) / 0.3,      # set cannot reach the flag
+                "late": left - k < 8,
+                "must": must,                                                       # second compound still owed
+                "sc_new": now & (self.neutral_run == 1),
+                "sc_2nd": now & (self.neutral_run == 2),
+                "undercut": now & behind,
+                "ahead_boxed": now & ahead}
+        return np.stack([np.broadcast_to(np.asarray(cols[c], float), n) for c in REACT], 1)
+
     def _hazards(self, s: CarState, n: int) -> np.ndarray:
         """P(it boxes at the end of lap t+1, t+2, ... | it has not yet)."""
-        norm = live_norm(self.race, self.p, s.compound, self.t)
-        return np.array([self.p.stop_hazard(s.age + k, norm, self.offset) for k in range(n)])
+        return _sigmoid(self.stop_features(s, n) @ [self.p.react_beta[c] for c in REACT])
+
+    def _boxed_near(self, s: CarState) -> tuple[bool, bool]:
+        """Did a car close behind, or close ahead, box at the end of this lap?"""
+        race, t, c = self.race, self.t, s.code
+        if s.age < 5 or not race.has(c, t - 1):
+            return False, False
+        gaps = [race.gap(o, c, t - 1) for o in self.boxed if o != c]
+        return any(0 < g < COVER_S for g in gaps), any(-COVER_S < g <= 0 for g in gaps)
+
+    def _extra_stop(self, s: CarState, norm: float) -> float:
+        """P(a car whose tyres look too old for the distance stops again, rather than nursing them)."""
+        left, b = self.race.laps_total - self.t, self.p.extra_beta
+        needed = left / self.longest if s.compound == "?" else (s.age - 1 + left) / norm
+        return float(_sigmoid(b[0] + b[1] * needed + b[2] * math.log(left)))
 
     def _player(self, s: CarState) -> Player:
         norm = live_norm(self.race, self.p, s.compound, self.t)
@@ -205,23 +244,13 @@ class Game:
         h = self._hazards(s, len(laps))
         if len(self.race.compounds_used(s.code, self.t)) < 2 and not s.stops:
             return Player(s, laps, _hazard_to_dist(h), norm)      # must use a second compound
-        # Old tyres, but no rule makes it stop: some cars just stretch them to the flag.
-        h = np.append(h, 1.0)
-        return Player(s, np.append(laps, NEVER), _hazard_to_dist(h), norm)
-
-    def _cover_real_stops(self) -> None:
-        """A car whose neighbour boxed at the end of this lap may answer on the next one."""
-        race, t = self.race, self.t
-        for b in [c for c in race.running(t) if race.pit_in.at[t, c] and race.has(c, t - 1)]:
-            for pl in self.players.values():
-                c = pl.state.code
-                if c == b or not pl.stops.any() or pl.state.age < 5 or not race.has(c, t - 1):
-                    continue
-                g = race.gap(b, c, t - 1)
-                if abs(g) < COVER_S:
-                    h = _dist_to_hazard(pl.prior)
-                    h[0] = max(h[0], self.p.cover(g > 0, g, pl.state.age, pl.norm))
-                    pl.prior = _hazard_to_dist(h)
+        # Old tyres, but no rule makes it stop: some cars just stretch them to the flag. The next
+        # lap keeps its own chance; the later ones share what is left of the chance of any stop.
+        q = _hazard_to_dist(np.append(h, 1.0))
+        later = max(self._extra_stop(s, norm) - q[0], 0.0)
+        q[1:-1] *= later / max(q[1:-1].sum(), 1e-12)
+        q[-1] = 1 - q[:-1].sum()
+        return Player(s, np.append(laps, NEVER), q, norm)
 
     def gap(self, a: str, b: str) -> float:
         """Seconds a trails b, once any stop in progress is paid for."""
@@ -230,8 +259,8 @@ class Game:
         return self.race.gap(a, b, self.t) + out * (int(A.just_boxed) - int(B.just_boxed))
 
     def net_gap(self, a: str, b: str) -> float:
-        """The gap with every stop still owed already paid."""
-        owes = lambda c: int(self.players[c].state.needs_stop)
+        """The gap with every stop still likely already paid."""
+        owes = lambda c: float(self.players[c].prior[self.players[c].stops].sum())
         return self.gap(a, b) + self.loss * (owes(a) - owes(b))
 
     def racing(self, car: str) -> list[str]:
@@ -371,6 +400,7 @@ class Game:
                     base -= p.fresh(race.circuit, A.age)
                 elif B.needs_stop and not A.needs_stop:
                     base += p.fresh(race.circuit, B.age)
+            pi, base = self._with_form(a, b, pi, base)
             self._grids[key] = (pi, base, self.gap(a, b), following_laps(race, a, b, t))
         return self._grids[key]
 
@@ -396,6 +426,25 @@ class Game:
         sofar = all_a - all_b
         same = np.isfinite(sofar) & (stops_a == stops_b)
         base = float(np.median((sofar - level)[same])) if same.sum() >= 3 else None
+        return pi, base
+
+    def _with_form(self, a: str, b: str, pi: float, base: float) -> tuple[float, float]:
+        """Pull both pace gaps towards what the two cars showed in earlier races this season.
+        A few laps, often spent in traffic, say less than a season does."""
+        fa, fb = self.race.form.get(a), self.race.form.get(b)
+        if not fa or not fb:
+            return pi, base
+        races = min(fa[1], fb[1])
+        weight = self.p.form_laps * races / (races + 1)
+        lap_s = self.field[a][3] if a in self.field else 90.0
+        (_, all_a, _, stops_a), (_, all_b, _, stops_b) = self._tables[a], self._tables[b]
+        n = int((np.isfinite(all_a - all_b) & (stops_a == stops_b)).sum())
+        n = n if n >= 3 else 2
+        base = (n * base + weight * (fa[0] - fb[0]) * lap_s / 90) / (n + weight)
+        A, B = self.players[a].state, self.players[b].state
+        if len(A.stops) == len(B.stops):
+            level = base + self.p.wear_at(self.race.circuit) * (A.age - B.age)
+            pi = (5 * pi + self.p.form_laps * level) / (5 + self.p.form_laps)
         return pi, base
 
     # -- equilibrium -------------------------------------------------------------------
@@ -454,8 +503,9 @@ class Game:
         h = _dist_to_hazard(R.prior)
         k = int(np.argmax(after))
         g = self.gap(us, rival)
-        if abs(g) < COVER_S and k < len(h) - 1:
-            h[k] = max(h[k], self.p.cover(g < 0, g, R.state.age + k, R.norm))
+        if abs(g) < COVER_S and k < len(h) - 1 and R.state.age + k >= 5 and 0 < h[k] < 1:
+            z = math.log(h[k] / (1 - h[k])) + self.p.react_beta["undercut" if g > 0 else "ahead_boxed"]
+            h[k] = float(_sigmoid(z))
         prior = _hazard_to_dist(h)
         others = {**play, us: np.eye(len(U.laps))[i]}
         new = tilt(prior, self.places(rival, others), after, self.p.nash_beta, self.p.nash_gamma)

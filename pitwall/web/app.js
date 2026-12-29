@@ -145,7 +145,7 @@ async function loadRace(startLap) {
   $("slider").min = S.first; $("slider").max = S.last;
   $("laptotal").textContent = ` of ${S.summary.laps_total}`;
   $("foot").textContent = `Each call uses only laps up to the one shown. Places are as cars crossed the line, before penalties. Settings learned from ${PARAMS.fitted_on}.` +
-    (dry ? " When you make the calls, our laps after your stop are simulated and the other cars keep their real laps. Tyre type sets how long a set should last, not its pace." : " It rained in this race, and the model only knows dry running.");
+    (dry ? " When you make the calls, our laps after your stop are simulated. A rival may box a little earlier or later because of us; the other cars keep their real laps. Tyre type sets how long a set should last, not its pace." : " It rained in this race, and the model only knows dry running.");
   startMode(Math.min(Math.max(Math.round(startLap) || S.first, S.first), S.last));
   $("more").hidden = !dry || saved.get("more") !== "1"; $("morebtn").hidden = !dry;
 }
@@ -173,11 +173,11 @@ $("again").addEventListener("click", () => startMode(S.log ? S.log.start : S.fir
 // The race our car has had, given its stops. Calls already made for laps before `lap` still stand.
 function buildRace(lap) {
   const sm = S.summary, { us, them } = sm;
-  let race = S.real; S.simFrom = null;
+  let race = S.real; S.simFrom = null; S.moved = [];
   if (S.log) {
     const stops = new Map(DRIVE.realStops(S.real, us).filter((l) => l <= S.log.start).map((l) => [l, S.real.at("compound", l + 1, us)]));
     S.log.done.forEach((k) => { if (k.compound) stops.set(k.lap, k.compound); });
-    ({ race, from: S.simFrom } = DRIVE.drive(S.real, us, stops, PARAMS));
+    ({ race, from: S.simFrom, moved: S.moved } = DRIVE.drive(S.real, us, stops, PARAMS));
   }
   S.eng = new ENG.Engine(race, us, them, PARAMS);
   sm.rows = [];
@@ -500,8 +500,8 @@ function startField(lap) {
     resume();
   };
   S.worker.onerror = (e) => { S.fieldError = e.message || "the worker did not start"; renderFieldGame(); resume(); };
-  const { year, circuit, laps_total, laps, cars, neutral, line, y, age, compound, pit_in, pit_out } = S.eng.race;
-  S.worker.postMessage({ race: { year, circuit, laps_total, laps, cars, neutral, line, y, age, compound, pit_in, pit_out },
+  const { year, circuit, laps_total, laps, cars, form, neutral, line, y, age, compound, pit_in, pit_out } = S.eng.race;
+  S.worker.postMessage({ race: { year, circuit, laps_total, laps, cars, form, neutral, line, y, age, compound, pit_in, pit_out },
     params: INDEX.params, gh: INDEX.gh, us: S.summary.us, lap,
     laps: S.summary.rows.map((r) => r.lap).filter((l) => !S.field.has(l)) });
 }
@@ -771,6 +771,10 @@ function drawHistory() {
     if (r.lap + 1 > S.lap) return;
     r.events.forEach((e) => log.push(`Lap ${r.lap + 1}: ${e === "SC/VSC" ? "safety car" : e}`));
     if (really.includes(r.lap + 1)) log.push(`Lap ${r.lap + 1}: the real ${sm.us} boxed here, we didn't`);
+    S.moved.forEach((m) => { // rivals whose stop changed because of ours, once that lap has been raced
+      if (m.to === r.lap + 1) log.push(`Lap ${m.to}: ${m.car} boxed. Our stop changed theirs: it was really lap ${m.from}`);
+      else if (m.from === r.lap + 1 && m.to > m.from) log.push(`Lap ${m.from}: the real ${m.car} boxed here. In our race it stays out`);
+    });
   });
   if (S.lap >= S.last) {
     const R = sm.result;

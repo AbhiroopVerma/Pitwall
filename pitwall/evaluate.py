@@ -11,7 +11,11 @@
 5. Traffic and the pit game (traffic.py): where a car rejoins, the seconds it loses there, when
    rivals stop under different rationality, and the calls of part 4 against the 1v1 engine.
 
-    python -m pitwall.evaluate --field   # part 5 only
+6. Lap-by-lap replay: every few laps of every race, where will every car finish, and does each car
+   box on the next lap? Known only from laps so far, checked against what happened.
+
+    python -m pitwall.evaluate --field    # part 5 only
+    python -m pitwall.evaluate --replay   # part 6 only, about 5 minutes
 """
 from __future__ import annotations
 
@@ -26,10 +30,10 @@ import numpy as np
 import pandas as pd
 
 from .fit import (QUEUE_LAPS, TEST, TRAIN, cycle_rows, dry_keys, dry_races, hazard_rows, logistic,
-                  over_races, pass_rows, play_rows, rejoin_rows)
+                  over_races, pass_rows, play_rows, red_laps, rejoin_rows)
 from .model import Engine, Params, car_state, cycle_sd, field_offset, live_norm, phi
 from .race import DRY, load_race
-from .traffic import Game
+from .traffic import RACING_S, Game
 
 OUT = Path(__file__).resolve().parent / "assets" / "eval.json"
 
@@ -258,10 +262,139 @@ def score_field(p: Params) -> dict:
     return out
 
 
+# ---------------------------------------------------------------------------------------
+# 6. Lap-by-lap replay
+
+EVERY = 5                    # laps between forecasts
+NEAR = (("behind_2", 0, 2), ("behind_5", 2, 5), ("ahead_2", -2, 0), ("ahead_5", -5, -2))
+
+
+def finish_order(r) -> dict[str, int]:
+    """car -> finishing place, for cars that ran at least 90% of the race."""
+    T = r.laps_total
+    last = {c: r.last_lap(c, T) for c in r.cars}
+    done = sorted((c for c in r.cars if last[c] >= 0.9 * T), key=lambda c: (-last[c], r.line.at[last[c], c]))
+    return {c: i + 1 for i, c in enumerate(done)}
+
+
+def replay_rows(p: Params, key: tuple[int, str]) -> list[tuple]:
+    """("pair", race, laps left, still open?, P(a beats b), a runs ahead now, a beat b) and
+    ("car", race, laps left, forecast place, place now, real place) among the finishers."""
+    r, out = load_race(*key), []
+    name, finish = f"{key[0]} {key[1]}", finish_order(r)
+    for t in range(6, r.laps_total - 1, EVERY):
+        g = Game(r, t, p)
+        if len(g.players) < 2:
+            continue
+        play, cars = g.equilibrium(), [c for c in r.order(t) if c in g.players and c in finish]
+        real = sorted(cars, key=finish.get)
+        forecast = {c: 1.0 for c in cars}
+        for i, a in enumerate(cars):
+            for b in cars[i + 1:]:
+                q = float(play[a] @ g.grid(a, b) @ play[b]) if b in g.racing(a) else float(g.net_gap(a, b) < 0)
+                forecast[a] += 1 - q
+                forecast[b] += q
+                owes = int(g.players[a].state.needs_stop) - int(g.players[b].state.needs_stop)
+                is_open = abs(g.gap(a, b) + g.loss * owes) < RACING_S
+                out.append(("pair", name, r.laps_total - t, is_open, q, 1, int(finish[a] < finish[b])))
+        out += [("car", name, r.laps_total - t, forecast[c], i + 1, real.index(c) + 1) for i, c in enumerate(cars)]
+    return out
+
+
+def next_stop_rows(p: Params, key: tuple[int, str]) -> list[list]:
+    """[race, P(boxes next lap), boxed, laps under a safety car, tyre age / normal stint, a car
+    that boxed this lap was 0-2 s behind, 2-5 s behind, 0-2 s ahead, 2-5 s ahead]"""
+    r, out = load_race(*key), []
+    red = red_laps(r)
+    for t in range(2, r.laps_total - 1):
+        if t not in r.line.index or t + 1 not in r.line.index or red & {t, t + 1}:
+            continue
+        g, run = Game(r, t, p), 0
+        while r.neutral.get(t - run, False):
+            run += 1
+        boxed = [c for c in r.running(t) if r.pit_in.at[t, c] and r.has(c, t - 1)]
+        for c, pl in g.players.items():
+            if not pl.state.needs_stop or pl.state.compound not in DRY or not r.has(c, t + 1):
+                continue
+            gaps = [r.gap(o, c, t - 1) for o in boxed if o != c] if r.has(c, t - 1) and pl.state.age >= 5 else []
+            out.append([f"{key[0]} {key[1]}", float(pl.prior[0]), int(r.pit_in.at[t + 1, c]), run, pl.state.age / pl.norm]
+                       + [any(lo < x <= hi for x in gaps) for _, lo, hi in NEAR])
+    return out
+
+
+def by_race(better: pd.Series, worse: pd.Series, race: pd.Series) -> list[float]:
+    """95% interval of mean(worse - better), resampling whole races: laps of one race are not independent."""
+    d = (worse - better).groupby(race).agg(["sum", "size"]).to_numpy()
+    rng = np.random.default_rng(0)
+    pick = d[rng.integers(0, len(d), (3000, len(d)))].sum(1)
+    return [float(x) for x in np.percentile(pick[:, 0] / pick[:, 1], [2.5, 97.5])]
+
+
+def replay_tables(p: Params, years=TEST) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    keys = dry_keys(years)
+    rows = over_races(partial(replay_rows, p), keys)
+    pairs = pd.DataFrame([x[1:] for x in rows if x[0] == "pair"], columns=["race", "left", "open", "p", "now", "won"])
+    cars = pd.DataFrame([x[1:] for x in rows if x[0] == "car"], columns=["race", "left", "p", "now", "real"])
+    stops = pd.DataFrame(over_races(partial(next_stop_rows, p), keys),
+                         columns=["race", "p", "boxed", "neutral", "wear"] + [n for n, _, _ in NEAR])
+    return pairs, cars, stops
+
+
+def score_replay(p: Params) -> dict:
+    pairs, cars, stops = replay_tables(p)
+    q = pairs[pairs.open]
+    miss, naive = (cars.p - cars.real).abs(), (cars.now - cars.real).abs()
+    out: dict = {"races": int(cars.race.nunique()), "cars": len(cars), "pairs": len(q),
+                 "pair": [brier(q.p, q.won), logloss(q.p, q.won)], "pair_now": brier(q.now, q.won),
+                 "places": float(miss.mean()), "places_now": float(naive.mean()),
+                 "places_gain_95": by_race(miss, naive, cars.race),
+                 "within_1": float((miss <= 1).mean()), "within_1_now": float((naive <= 1).mean()), "by_left": []}
+    print(f"\n6. Lap-by-lap replay of {out['races']} races: {len(cars)} forecasts of a finishing place")
+    print(f"   off by {out['places']:.2f} places, vs {out['places_now']:.2f} for 'finish where you run now' "
+          f"(gain {out['places_gain_95'][0]:.2f} to {out['places_gain_95'][1]:.2f}); within one place "
+          f"{out['within_1']:.0%} vs {out['within_1_now']:.0%}")
+    print(f"   who beats whom, {len(q)} open pairs: Brier {out['pair'][0]:.4f} vs {out['pair_now']:.4f}")
+    for lo, hi in [(46, 99), (26, 45), (11, 25), (1, 10)]:
+        a, b = cars.left.between(lo, hi), q.left.between(lo, hi)
+        out["by_left"].append([f"{lo}-{hi}", float(miss[a].mean()), float(naive[a].mean()),
+                               brier(q.p[b], q.won[b]), brier(q.now[b], q.won[b])])
+        print("      laps left {}: {:.2f} vs {:.2f} places, Brier {:.3f} vs {:.3f}".format(*out["by_left"][-1]))
+    side = pd.concat([q.p, 1 - q.p]), pd.concat([q.won, 1 - q.won])     # both cars' view of each pair
+    out["calibration"] = [[float(side[0][k].mean()), float(side[1][k].mean()), int(k.sum())]
+                          for k in (side[0].between(x, x + 0.1, inclusive="left") for x in np.arange(0, 1, 0.1))]
+    print("      said -> happened: " + "  ".join(f"{a:.0%} -> {b:.0%}" for a, b, _ in out["calibration"]))
+
+    near = stops[[n for n, _, _ in NEAR]].any(axis=1)
+    groups = {"all": stops.p > -1, "green": stops.neutral == 0, "sc_new": stops.neutral == 1, "near": near}
+    out["next_stop"] = {k: [int(s.sum()), float(stops.boxed[s].mean()), float(stops.p[s].mean()),
+                            brier(stops.p[s], stops.boxed[s]), logloss(stops.p[s], stops.boxed[s])]
+                        for k, s in groups.items()}
+    print("   does a car box on the next lap? (real rate, forecast, Brier, log loss)")
+    for k, (n, real, said, br, ll) in out["next_stop"].items():
+        print(f"      {k:7s} {real:5.1%} {said:5.1%}  {br:.4f} {ll:.4f}  (n={n})")
+    # Reaction rates, beside cars on tyres just as worn with nobody boxing near them
+    quiet = stops[(stops.neutral == 0) & ~near]
+    bins = np.arange(0, 2.05, 0.1)
+    usual = quiet.boxed.groupby(pd.cut(quiet.wear, bins), observed=False).mean()
+    out["reactions"] = {}
+    for k, _, _ in NEAR:
+        s = stops[(stops.neutral == 0) & stops[k]]
+        like = usual.reindex(pd.cut(s.wear, bins)).astype(float).mean()
+        out["reactions"][k] = [len(s), float(s.boxed.mean()), float(like)]
+        print(f"      a car {k.replace('_', ' within ')} s just boxed: {s.boxed.mean():.1%} box next lap, "
+              f"{like:.1%} with nobody boxing near (n={len(s)})")
+    return out
+
+
 def main(argv: list[str] | None = None) -> dict:
-    if "--field" in (sys.argv[1:] if argv is None else argv):
+    args = sys.argv[1:] if argv is None else argv
+    before = json.loads(OUT.read_text()).get("replay", {}).get("before") if OUT.exists() else None
+    if "--field" in args or "--replay" in args:
         out = json.loads(OUT.read_text())
-        out["field"] = score_field(Params.load())
+        if "--field" in args:
+            out["field"] = score_field(Params.load())
+        if "--replay" in args:
+            out["replay"] = {**score_replay(Params.load()), "before": before}
         OUT.write_text(json.dumps(out, indent=1))
         return out
     p = Params.load()
@@ -352,6 +485,7 @@ def main(argv: list[str] | None = None) -> dict:
     print("   calibration: " + "  ".join(f"{str(i)}: {m:.0%} (n={n})" for i, (m, n) in cal.iterrows()))
     out["live"]["calibration"] = [[str(i), float(m), int(n)] for i, (m, n) in cal.iterrows()]
     out["field"] = score_field(p)
+    out["replay"] = {**score_replay(p), "before": before}   # before: the last version, scored the same way
     OUT.write_text(json.dumps(out, indent=1))
     print(f"\nwrote {OUT.relative_to(OUT.parents[2])}")
     return out

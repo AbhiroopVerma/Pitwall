@@ -12,6 +12,7 @@ Conventions
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -21,6 +22,7 @@ import pandas as pd
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 BUNDLE = ASSETS / "openf1_laps.csv.gz"
+FORM = ASSETS / "form.json"  # written by fit.py
 FUEL_S_PER_LAP = 0.04  # assumed: lap times alone cannot separate fuel from tyre age
 DRY = ("SOFT", "MEDIUM", "HARD")
 OUTLIER_S = 3.0
@@ -56,6 +58,11 @@ class Race:
     pit_in: pd.DataFrame
     pit_out: pd.DataFrame
     neutral: pd.Series      # lap -> any SC / VSC / red flag on that lap
+
+    @property
+    def form(self) -> dict:
+        """car -> (s/lap slower than the usual car, races behind it), from earlier races this season."""
+        return forms().get(f"{self.year} {self.circuit}", {})
 
     @property
     def cars(self) -> list[str]:
@@ -134,12 +141,14 @@ def load_race(year: int, circuit: str) -> Race:
     r = all_laps().query("year == @year and circuit == @circuit").copy()
     if r.empty:
         raise ValueError(f"race not bundled: {year} {circuit}. Try `python -m pitwall.run --list`")
-    T = int(r["total_laps"].iloc[0])
     r["line"] = r["start"] + r["time"]
     r = r.sort_values(["acronym", "lap"])
     # A lap with no recorded time still ends when the next one starts.
     nxt = r.groupby("acronym")["start"].shift(-1)
     r["line"] = r["line"].fillna(nxt)
+    # Some races list one lap more than were timed: the race is as long as the last timed lap.
+    T = min(int(r["total_laps"].iloc[0]), int(r.loc[r["line"].notna(), "lap"].max()))
+    r = r[r["lap"] <= T].copy()
     r["y"] = r["time"] - FUEL_S_PER_LAP * (T - r["lap"])
     piv = lambda col: r.pivot(index="lap", columns="acronym", values=col).sort_index()
     pit_in = piv("pit_in").fillna(False).astype(bool)
@@ -147,6 +156,11 @@ def load_race(year: int, circuit: str) -> Race:
     neutral = piv("neutral").fillna(False).astype(bool).any(axis=1)
     return Race(year, circuit, T, piv("line"), piv("y"), piv("age"), piv("compound"),
                 pit_in, pit_out, neutral)
+
+
+@lru_cache(maxsize=1)
+def forms() -> dict:
+    return json.loads(FORM.read_text()) if FORM.exists() else {}
 
 
 def find_race(year: int, name: str) -> tuple[int, str]:

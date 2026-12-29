@@ -14,12 +14,16 @@ What is measured, per circuit where there is enough data (shrunk towards the ove
 - cover: P(a car boxes the lap after a car within 5 s of it boxed)
 - traffic: rejoin error, seconds really lost per predicted second in the queue, and the chance
   of a further stop (traffic.py)
+- reactions: P(a car boxes next lap) on tyre wear, safety cars, and neighbours that just boxed;
+  and P(tyres that look too old really mean one more stop) (traffic.py)
+- form: each car's pace against the field in earlier races of the season, written to assets/form.json
 - rival rationality beta and discount gamma, by the likelihood of real stops (traffic.py)
 - new-set fade, and the cycle-gap spread (sigma0, pace error, incident share) by maximum
   likelihood on real pit cycles
 """
 from __future__ import annotations
 
+import json
 import math
 from concurrent.futures import ProcessPoolExecutor
 from functools import partial
@@ -29,8 +33,8 @@ import pandas as pd
 
 from .model import (FOLLOW_S, Params, base_pace_gap, car_state, cycle_gap, field_at, live_norm,
                     pace_gap, traffic_cost)
-from .race import DRY, Race, is_dry, list_races, load_race
-from .traffic import QUEUE_LAPS, Game
+from .race import DRY, FORM, Race, forms, is_dry, list_races, load_race
+from .traffic import QUEUE_LAPS, REACT, Game
 
 TRAIN = (2023, 2024)
 TEST = (2025, 2026)
@@ -338,6 +342,80 @@ def rejoin_rows(p: Params, key: tuple[int, str]) -> list[dict]:
     return out
 
 
+RED_FLAG_S = 300.0     # two cars with a lap this long: the race was stopped, and tyres are free
+FORM_HALF_LIFE = 4     # races; set by hand
+
+
+def red_laps(r: Race) -> set[int]:
+    return set(r.line.index[(r.line.diff() > RED_FLAG_S).sum(axis=1) >= 2])
+
+
+def react_rows(p: Params, key: tuple[int, str]) -> list[list]:
+    """[Game.stop_features on the next lap..., boxed on it] for every car owing a stop."""
+    r, out = load_race(*key), []
+    red = red_laps(r)
+    for t in range(2, r.laps_total - 1):
+        if t not in r.line.index or t + 1 not in r.line.index or red & {t, t + 1}:
+            continue
+        g = Game(r, t, p)
+        for c, pl in g.players.items():
+            if pl.state.needs_stop and pl.state.compound in DRY and r.has(c, t + 1):
+                out.append([*g.stop_features(pl.state, 1)[0], int(r.pit_in.at[t + 1, c])])
+    return out
+
+
+def extra_rows(p: Params, key: tuple[int, str]) -> list[list]:
+    """[laps needed / normal stint, laps left, stopped again] for finishers no rule makes stop."""
+    r, out = load_race(*key), []
+    T = r.laps_total
+    for t in range(6, T - 1, 5):
+        for c in r.cars:
+            if r.last_lap(c, T) < 0.9 * T or not r.has(c, t):
+                continue
+            s = car_state(r, c, t, p)
+            if s is None or (len(r.compounds_used(c, t)) < 2 and not s.stops):
+                continue
+            left = T - t
+            needed = left / max(live_norm(r, p, k, t) for k in DRY) if s.compound == "?" else \
+                (s.age - 1 + left) / live_norm(r, p, s.compound, t)
+            out.append([needed, left, int(any(x > t for x in r.stop_laps(c, T)))])
+    return out
+
+
+def race_form(curve: list, key: tuple[int, str]) -> list[tuple[str, float]]:
+    """(car, seconds slower than the usual car on equal tyres, per 90 s lap) over one whole race."""
+    r = load_race(*key)
+    ages, slower = zip(*curve)
+    rows = [(l, c, y - np.interp(r.age.at[l, c], ages, slower)) for c in r.cars
+            for l, y in r.clean(c, r.laps_total).items() if np.isfinite(r.age.at[l, c])]
+    if len(rows) < 100:
+        return [[]]
+    d = pd.DataFrame(rows, columns=["lap", "car", "y"])
+    car = pd.Series(0.0, index=d.car.unique())
+    for _ in range(30):         # each lap's level, then each car's, until they settle
+        lap = (d.y - d.car.map(car)).groupby(d.lap).median()
+        car = (d.y - d.lap.map(lap)).groupby(d.car).median()
+        car -= car.median()
+    n = d.groupby("car").size()
+    return [[(c, min(float(car[c] / d.y.median() * 90), 3.0)) for c in car.index if n[c] >= 15]]
+
+
+def write_form(p: Params) -> None:
+    """For each race, every car's average form in the races before it that season."""
+    keys = list_races()
+    seen: dict = {}
+    out = {}
+    for (year, circuit), rows in zip(keys, over_races(partial(race_form, p.tyre_curve), keys)):
+        season = seen.setdefault(year, {})
+        out[f"{year} {circuit}"] = {
+            c: [round(float(np.average(v, weights=0.5 ** (np.arange(len(v))[::-1] / FORM_HALF_LIFE))), 4), len(v)]
+            for c, v in season.items()}
+        for c, v in rows:
+            season.setdefault(c, []).append(v)
+    FORM.write_text(json.dumps(out, separators=(",", ":")))
+    forms.cache_clear()
+
+
 def again_rows(p: Params, key: tuple[int, str]) -> list[tuple[float, int]]:
     """(laps left / longest normal stint, stopped again) for every green stop by a finisher."""
     r, out = load_race(*key), []
@@ -372,6 +450,12 @@ def play_rows(p: Params, settings: list, every: int, key: tuple[int, str]) -> li
 def fit_traffic(p: Params, years=TRAIN, say=print) -> Params:
     """Add the traffic and pit-game parameters to a fitted 1v1 model."""
     keys = dry_keys(years)
+    write_form(p)
+    R = np.array(over_races(partial(react_rows, p), keys), float)
+    p.react_beta = dict(zip(REACT, logistic(R[:, :-1], R[:, -1]).tolist()))
+    X = np.array(over_races(partial(extra_rows, p), keys), float)
+    p.extra_beta = logistic(np.column_stack([np.ones(len(X)), X[:, 0], np.log(X[:, 1])]), X[:, 2]).tolist()
+
     again = np.array(over_races(partial(again_rows, p), keys))
     p.again_beta = logistic(np.column_stack([np.ones(len(again)), again[:, 0]]), again[:, 1]).tolist()
 
@@ -388,6 +472,8 @@ def fit_traffic(p: Params, years=TRAIN, say=print) -> Params:
     ll = np.mean(y * np.log(q) + (1 - y) * np.log(1 - q), 0)
     p.nash_beta, p.nash_gamma = settings[int(np.argmax(ll))]
 
+    say("  boxing next lap  " + ", ".join(f"{k} {v:+.2f}" for k, v in p.react_beta.items()) + f" ({len(R)} car-laps)")
+    say(f"  one more stop    {np.round(p.extra_beta, 2).tolist()} on laps needed / normal stint, log laps left ({len(X)})")
     say(f"  rejoin error     {p.rejoin_sd:.2f}s ({len(err)} gaps)")
     say(f"  traffic price    {p.traffic_price:.2f}s really lost per predicted second ({len(d)} stops)")
     say(f"  another stop     {np.round(p.again_beta, 2).tolist()} on laps left / longest stint")
