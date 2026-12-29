@@ -18,7 +18,6 @@
     <a class="logo" href="index.html">Pitwall</a>
     <nav class="tabs" aria-label="Pages">
       <a href="index.html" class="on" aria-current="page">Pit wall</a>
-      <a href="simulation.html">Track</a>
       <a href="report.html">Report</a>
     </nav>
     <button type="button" class="racebtn" id="setupopen" aria-haspopup="dialog">
@@ -43,7 +42,7 @@
         <div class="say">
           <h1 id="fhead">Loading</h1>
           <p id="fcallwhy">&nbsp;</p>
-          <div class="note" id="note" role="status"><span id="notetext"></span> <button type="button" class="link" id="undo" hidden>Undo</button></div>
+          <div class="note" id="note"><span id="notetext"></span> <button type="button" class="link" id="undo" hidden>Undo</button></div>
         </div>
       </div>
 
@@ -51,27 +50,30 @@
         <div class="choice boxit" id="cardbox">
           <div class="chead"><h2>Box</h2><span class="rec">Pitwall's pick</span></div>
           <div class="facts">
-            <dl><dt>Expected finish</dt><dd class="num" id="fbox">–</dd></dl>
-            <dl><dt>We come out</dt><dd id="boxout">–</dd></dl>
+            <dl id="boxfacts"><dt>Expected finish</dt><dd class="num" id="fbox">–</dd></dl>
+            <dl id="boxfacts2"><dt>We come out</dt><dd id="boxout">–</dd></dl>
             <fieldset class="tyres" id="tyre"><legend>Tyres to fit</legend>
               <label title="Soft"><input type="radio" name="tyre" value="SOFT" aria-label="Soft"><span class="tyre S">S</span></label>
               <label title="Medium"><input type="radio" name="tyre" value="MEDIUM" aria-label="Medium"><span class="tyre M">M</span></label>
               <label title="Hard"><input type="radio" name="tyre" value="HARD" aria-label="Hard"><span class="tyre H">H</span></label>
             </fieldset>
           </div>
+          <p class="tyrenote" id="tyrenote" hidden></p>
           <button type="button" class="go" id="boxed"><span id="boxedtext">Box this lap</span><kbd>B</kbd></button>
         </div>
         <div class="choice stayit" id="cardstay">
           <div class="chead"><h2>Stay out</h2><span class="rec">Pitwall's pick</span></div>
           <div class="facts">
             <dl><dt>Expected finish</dt><dd class="num" id="fwait">–</dd></dl>
-            <dl><dt>Best lap to box after this</dt><dd id="staynext">–</dd></dl>
+            <dl id="staybest"><dt>Best lap to box after this</dt><dd id="staynext">–</dd></dl>
             <dl id="askagain"><dt>Pitwall asks again</dt><dd id="askon">–</dd></dl>
           </div>
           <button type="button" class="go" id="stayed"><span id="stayedtext">Stay out</span><kbd>S</kbd></button>
           <p class="then" id="staythen" hidden>Nothing to press. The race holds when it's time to choose.</p>
         </div>
       </div>
+
+      <div class="after" id="moreask" hidden><button type="button" class="link" id="boxagain">Make another stop anyway</button></div>
 
       <div class="after" id="after" hidden>
         <button type="button" class="go" id="again">Run it again</button>
@@ -93,6 +95,10 @@
       <button class="play" id="play" title="Play or pause (space)" aria-label="Play"><svg viewBox="0 0 24 24"><path class="pl" d="M7 4l13 8-13 8z"/><path class="pa" d="M7 4h4v16H7zM14 4h4v16h-4z"/></svg></button>
       <button class="icon" id="fwd" title="Forward one lap (right arrow)" aria-label="Forward one lap"><svg viewBox="0 0 24 24"><path d="M17 5v14M5 5l10 7-10 7z"/></svg></button>
       <div class="live" id="live">Paused</div>
+    </div>
+    <div class="quick" role="group" aria-label="Your call">
+      <button type="button" class="go" id="qbox"><span id="qboxtext">Box</span></button>
+      <button type="button" class="go" id="qstay">Stay out</button>
     </div>
     <div class="strip" id="strip">
       <div class="names" id="stripnames" aria-hidden="true"></div>
@@ -207,12 +213,13 @@
         <label><input type="radio" name="role" value="log"><span><b>You do</b>The race holds when Pitwall wants a stop, and carries on with what you choose.</span></label>
         <label><input type="radio" name="role" value="real"><span><b>The real team did</b>Watch what they did next to what Pitwall would have called.</span></label>
       </fieldset>
-      <p class="hint" id="wetnote" hidden>It rained in this one. Our laps after a stop can only be worked out in the dry, so you can watch but not make the calls.</p>
-      <button type="submit" class="go">Go to the pit wall</button>
+      <p class="hint" id="setupnote" role="status"></p>
+      <button type="submit" class="go" id="go">Go to the pit wall</button>
     </form>
   </dialog>
 
-  <div class="tooltip" id="tooltip" role="status"></div>
+  <div class="tooltip" id="tooltip"></div>
+  <p class="sr" id="announce" role="status"></p>
   <div class="loading" id="loading"><span id="loadmsg">Loading races</span></div>
   <script src="engine.js"></script>
   <script src="traffic.js"></script>
