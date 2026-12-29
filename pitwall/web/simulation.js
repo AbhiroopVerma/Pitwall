@@ -227,7 +227,7 @@ function boxNow() {
   $("ghostkey").hidden = !g;
   set($("trynote"), S.boxes ? vsReal(me) : !S.meta.dry ? "Trying your own stops works in dry races only." : lost() ? `The data for this race has no stops or tyres for laps ${lost()}.` : "");
 }
-const lost = () => { const l = (S.sim.lost || []).map((q) => q[1]); return l.length ? `${Math.min(...l)} to ${Math.max(...l)}` : ""; };
+const lost = () => { const l = (S.sim.lost || []).map((q) => q[1]).filter((n) => !S.race.laps.includes(n)); return l.length ? `${Math.min(...l)} to ${Math.max(...l)}` : ""; };
 function vsReal(me) {
   if (!me) return "";
   const path = S.real.paths[S.us], at = path.timeAt(me.p);

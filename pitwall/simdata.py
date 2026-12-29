@@ -217,6 +217,7 @@ def tables(src: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     cars = cars.merge(ours[["year", "circuit"]].drop_duplicates())
     laps = pd.read_parquet(src / "laps.parquet").rename(columns={"lap_number": "lap"})
     laps = laps.merge(cars).merge(ours, on=["year", "circuit", "acronym", "lap"], how="left")
+    laps = laps.sort_values(["session_key", "driver_number", "lap"], ignore_index=True)
     pits = pd.read_parquet(src / "pit.parquet").rename(columns={"lap_number": "lap"})
     pits = pits.merge(cars).merge(ours, on=["year", "circuit", "acronym", "lap"])
     return laps, pits, cars
@@ -272,11 +273,12 @@ def build(src: Path, out: Path = ASSETS) -> None:
     # the grid: each car's first recorded place
     first = pd.read_parquet(src / "position.parquet").sort_values("date").drop_duplicates(["session_key", "driver_number"])
     cars = cars.merge(first[["session_key", "driver_number", "position"]], how="left")
-    # Miami 2025: laps 2-24 are missing from the bundled laps but known elsewhere. Keep when each ended,
+    # Miami 2025: laps 1-24 are missing or have no start time from the bundled laps but known elsewhere. Keep when each ended,
     # and when lap 1 began
     stamp = laps.date_start.astype("datetime64[ns, UTC]").astype("int64").where(laps.date_start.notna()) / 1e9
     span = laps.groupby(["year", "circuit"]).start.transform(lambda q: q.isna().mean())
-    lost = laps.assign(end=stamp + laps.lap_duration, stamp=stamp)[(span > 0.2) & laps.time.isna()].dropna(subset=["end"])
+    after = stamp.sort_index().groupby([laps.session_key, laps.driver_number]).shift(-1)
+    lost = laps.assign(end=after.fillna(stamp + laps.lap_duration))[(span > 0.2) & laps.start.isna()].dropna(subset=["end"])
     races = {}
     for (y, c), g in cars.groupby(["year", "circuit"]):
         v = visits[(visits.year == y) & (visits.circuit == c)].dropna(subset=["enter"])

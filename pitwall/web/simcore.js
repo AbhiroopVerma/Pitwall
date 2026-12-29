@@ -172,8 +172,10 @@
       this.boxes = new Map(teams.map((t, i) => [t, lo + (hi - lo) * (i + 0.5) / teams.length]));
     }
     addCar(car, race, real, timed) {
-      const T = this.track, [s1p, s2p] = T.sectors, fix = this.sim.line1 && this.sim.line1[car];
-      const was = real.line[car] || [], line = fix == null ? race.line[car] : race.line[car].map((v, i) => (race.laps[i] === 1 ? fix : v));
+      const T = this.track, [s1p, s2p] = T.sectors, known = new Map(); // better times over the line than the race tables have
+      if (this.sim.line1 && car in this.sim.line1) known.set(1, this.sim.line1[car]);
+      for (const [c, l, t] of this.sim.lost || []) if (c === car) known.set(l, t);
+      const was = real.line[car] || [], line = race.line[car].map((v, i) => known.get(race.laps[i]) ?? v);
       const from = race === real ? Infinity : race.laps.find((l, i) => race.line[car][i] !== was[i] || !!race.pit_in[car][i] !== !!real.pit_in[car][i]) ?? Infinity;
       if (from < Infinity) this.simulatedFrom[car] = from;
       const slot = this.sim.grid.indexOf(car), knots = [];
@@ -184,9 +186,9 @@
       };
       const visits = [];
       push(this.sim.lights, -((slot < 0 ? race.cars.length : slot) * GRID_M + 4) / T.length);
-      const lost = (this.sim.lost || []).filter((q) => q[0] === car); // laps the race tables miss: only when they ended
+      const lost = [...known].filter(([l]) => !race.laps.includes(l)); // laps the race tables don't have at all
       race.laps.forEach((lap, i) => {
-        while (lost.length && lost[0][1] < lap) { const [, l, t] = lost.shift(); push(t, l); }
+        while (lost.length && lost[0][0] < lap) { const [l, t] = lost.shift(); push(t, l); }
         const end = line[i], prev = i ? (race.laps[i - 1] === lap - 1 ? line[i - 1] : null) : this.sim.lights, exact = lap < from;
         const s1 = exact && this.sim.s1[car] ? this.sim.s1[car][i] : null, s3 = exact && this.sim.s3[car] ? this.sim.s3[car][i] : null;
         const inPit = visits[visits.length - 1];
