@@ -34,28 +34,37 @@ python -m pitwall.dashboard        # builds the site, opens http://127.0.0.1:805
 
 ![PITWALL dashboard](docs/dashboard.jpg)
 
-It plays any bundled race lap by lap like a live feed: play/pause, 1-5 s per lap or real race
-pace, scrub with the slider or the arrow keys, space to pause. Up front is one call against the whole
-field, a picture of the road where we would rejoin, the running order and the race log.
+It plays any bundled race lap by lap like a live feed, and it is built around one loop:
 
-**Log your own stops.** When the call is to box, the race stops and waits for **We boxed** or **We
-stayed out** (keys B and S). You can also log a stop on any other lap, or undo the last one. The advice then follows
-what you did. From the first stop that differs from the real one, `web/drive.js` simulates our laps:
+1. **The call.** A pit board says BOX, STAY OUT or YOUR CALL (when the two are within 0.1 expected places), with the reason next to it.
+2. **Your choice.** When Pitwall wants a stop, the race holds. Box and Stay out sit side by side with the
+   expected finish of each, where we would come out, and the tyres to fit. You can also box on any other lap.
+3. **What it did.** The race carries on from your choice: where we came out against where we expected to, with an undo.
+   If you stayed out, it says when it will ask again. At the flag it compares you with what the real car did.
+
+Around that are the running order, the road where we would rejoin, and a race strip that is also the lap
+slider: each lap's call and each car's sets of tyres. Keys: space plays and pauses, the arrows step a lap,
+B and S answer while the race is holding. **Watch the real race** follows the real stops instead, and you can take over at any lap.
+
+After your first stop that differs from the real one, `web/drive.js` simulates our laps:
 our real pace, corrected for tyre age, plus the pit loss, time stuck behind cars and safety cars. The
 other cars keep their real laps and do not react. Tyre compound does not change our pace, and laps
-beyond a normal stint are a guess. Dry races only. Made to simulate 401 real 2025-26 drives from the
+beyond a normal stint are a guess. Dry races only: wet ones can be watched, without calls. Made to simulate 401 real 2025-26 drives from the
 first stop on, with the real stop laps, it finished a median 0.7 s from the truth, 80% of them between
 -6 and +9 s (this reuses the car's real pace, so it checks the simulation, not a prediction).
+Places are as cars crossed the line, before penalties, and special rules such as Monaco 2025's two stops are not modelled.
 
-**Show all the numbers** opens the rest:
+**Show the working** opens the rest:
 
-- **The 1v1 call** (box this lap / plan a stop / stay out) and P(ahead at the flag) for each option
+- **The 1v1 call** (box this lap / plan a stop / stay out) and the chance of finishing ahead for each option
 - **Gap, pace and pit loss**, and where we would rejoin if we boxed now
 - **N\*** with the chance the rival stays out that long, or their undercut threat when we lead
 - **Both cars:** tyre, stint length against the normal stint here, pace, the gain from a new set
 - **The rival's stop odds** for each coming lap, if we stay out and if we box (their cover)
-- **Charts** of P(ahead) and the gap so far, with both cars' stops marked
+- **Charts** of the chance of finishing ahead and the gap so far, with both cars' stops marked
 - **The whole field:** expected finishing place lap by lap, and the cars we are really racing
+
+The background photo is by Wyatt Simpson on Unsplash ([credit and licence](pitwall/web/PHOTO.md)); the font is Saira, under the SIL Open Font License.
 
 The engine answers from laps up to the one shown, and the page draws nothing past it.
 

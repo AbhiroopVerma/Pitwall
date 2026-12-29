@@ -4,7 +4,9 @@
     python -m pitwall.export --out _site     # what the GitHub Pages workflow runs
 
 Output:
-    index.html, app.js, engine.js, style.css   the dashboard and the JavaScript engine (pitwall/web)
+    index.html, app.js, engine.js              the dashboard and the JavaScript engine (pitwall/web)
+    style.css, dashboard.css                   the look shared by every page, and the dashboard's own
+    *.jpg, saira.woff2                         the photo and the font, with PHOTO.md and saira-LICENSE.txt
     traffic.js, field-worker.js                the whole-field engine, run in a background worker
     drive.js                                   our own race when we log different stops
     report.html, report.js                     the Report tab: the plain-words manual
