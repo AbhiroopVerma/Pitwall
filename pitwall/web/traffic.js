@@ -78,15 +78,42 @@
       this.offset = E.fieldOffset(race, p, t);
       this.field = E.fieldAt(race, t);
       this.players = new Map();
+      // laps in a row under a safety car (or VSC), and who boxed at the end of this one
+      this.neutralRun = 0;
+      while (race.neutral[race.idx.get(t - this.neutralRun)]) this.neutralRun++;
+      this.boxed = race.running(t).filter((c) => race.at("pit_in", t, c) && race.has(c, t - 1));
       for (const c of race.running(t)) {
         const s = E.carState(race, c, t, p);
         if (s) this.players.set(c, this.player(s));
       }
-      this.coverRealStops();
       this.costs = new Map(); this.grids = new Map(); this.near = new Map(); this.stay = new Map();
     }
 
-    hazard(s, k) { return this.p.stopHazard(s.age + k, E.liveNorm(this.race, this.p, s.compound, this.t), this.offset); }
+    // P(it boxes at the end of lap t+1+k | it has not yet), for a car owing a stop.
+    // A safety car or a neighbour that just boxed moves the next lap only.
+    hazard(s, k) {
+      if (!s.fixed) {
+        const near = this.boxedNear(s), must = this.race.compoundsUsed(s.code, this.t).size < 2 && !s.stops.length;
+        s.fixed = { norm: E.liveNorm(this.race, this.p, s.compound, this.t), must, behind: near[0], ahead: near[1] };
+      }
+      const { norm, must, behind, ahead } = s.fixed, b = this.p.react_beta, left = this.race.laps_total - this.t;
+      let z = b.one + b.worn * Math.min((s.age + k) / norm, 1) + b.offset * this.offset
+        + b.short * clip((s.age - 1 + left) / norm - 1, 0, 0.3) / 0.3 + (left - k < 8 ? b.late : 0) + (must ? b.must : 0);
+      if (k === 0) z += (this.neutralRun === 1 ? b.sc_new : 0) + (this.neutralRun === 2 ? b.sc_2nd : 0) + (behind ? b.undercut : 0) + (ahead ? b.ahead_boxed : 0);
+      return sigmoid(z);
+    }
+    // Did a car close behind, or close ahead, box at the end of this lap?
+    boxedNear(s) {
+      const c = s.code, t = this.t;
+      if (s.age < 5 || !this.race.has(c, t - 1)) return [false, false];
+      const gaps = this.boxed.filter((o) => o !== c).map((o) => this.race.gap(o, c, t - 1));
+      return [gaps.some((g) => g > 0 && g < COVER_S), gaps.some((g) => g > -COVER_S && g <= 0)];
+    }
+    // P(a car whose tyres look too old for the distance stops again, rather than nursing them)
+    extraStop(s, norm) {
+      const left = this.race.laps_total - this.t, b = this.p.extra_beta;
+      return sigmoid(b[0] + b[1] * (s.compound === "?" ? left / this.longest : (s.age - 1 + left) / norm) + b[2] * Math.log(left));
+    }
 
     player(s) {
       const norm = E.liveNorm(this.race, this.p, s.compound, this.t);
@@ -95,24 +122,13 @@
       const laps = [], h = [];
       for (let l = this.t + 1; l <= this.last; l++) { laps.push(l); h.push(this.hazard(s, l - this.t - 1)); }
       if (this.race.compoundsUsed(s.code, this.t).size < 2 && !s.stops.length) return make(laps, hazardToDist(h));
+      // Some cars just stretch old tyres to the flag. The next lap keeps its own chance; the later
+      // ones share what is left of the chance of any stop.
       laps.push(NEVER); h.push(1);
-      return make(laps, hazardToDist(h));
-    }
-
-    coverRealStops() {
-      const race = this.race, t = this.t;
-      for (const b of race.running(t)) {
-        if (!race.at("pit_in", t, b) || !race.has(b, t - 1)) continue;
-        for (const [c, pl] of this.players) {
-          if (c === b || !pl.stops[0] || pl.state.age < 5 || !race.has(c, t - 1)) continue;
-          const g = race.gap(b, c, t - 1);
-          if (Math.abs(g) < COVER_S) {
-            const h = distToHazard(pl.prior);
-            h[0] = Math.max(h[0], this.p.cover(g > 0, g, pl.state.age, pl.norm));
-            pl.prior = hazardToDist(h);
-          }
-        }
-      }
+      const q = hazardToDist(h), n = q.length - 1, later = Math.max(this.extraStop(s, norm) - q[0], 0), was = Math.max(sum(q.slice(1, n)), 1e-12);
+      for (let i = 1; i < n; i++) q[i] *= later / was;
+      q[n] = 1 - sum(q.slice(0, n));
+      return make(laps, q);
     }
 
     gap(a, b) {
@@ -121,7 +137,7 @@
       return this.race.gap(a, b, this.t) + out * (j(a) - j(b));
     }
     netGap(a, b) {
-      const owes = (c) => (this.players.get(c).state.needs_stop ? 1 : 0);
+      const owes = (c) => { const pl = this.players.get(c); return sum(pl.prior.filter((_, i) => pl.stops[i])); };
       return this.gap(a, b) + this.loss * (owes(a) - owes(b));
     }
     racing(car) {
@@ -245,15 +261,30 @@
       return (1 - p.incident) * (lead * (1 - lose) + (1 - lead) * take) + p.incident * 0.5;
     }
 
+    // Pull both pace gaps towards what the two cars showed in earlier races this season
+    withForm(a, b, pi, base) {
+      const race = this.race, p = this.p, t = this.t, form = race.form || {}, fa = form[a], fb = form[b];
+      if (!fa || !fb) return [pi, base];
+      const races = Math.min(fa[1], fb[1]), weight = p.form_laps * races / (races + 1), lapS = this.field.has(a) ? this.field.get(a)[3] : 90;
+      const A = this.players.get(a).state, B = this.players.get(b).state, before = (s, l) => s.stops.filter((x) => x < l).length;
+      const inB = new Set(race.clean(b, t).map((q) => q[0]));
+      let n = race.clean(a, t).filter(([l]) => inB.has(l) && before(A, l) === before(B, l)).length;
+      n = n >= 3 ? n : 2;
+      base = (n * base + weight * (fa[0] - fb[0]) * lapS / 90) / (n + weight);
+      if (A.stops.length === B.stops.length) pi = (5 * pi + p.form_laps * (base + p.wearAt(race.circuit) * (A.age - B.age))) / (5 + p.form_laps);
+      return [pi, base];
+    }
+
     facts(a, b) {
       const race = this.race, p = this.p, t = this.t, A = this.players.get(a).state, B = this.players.get(b).state;
-      const pi = E.paceGap(race, a, b, t, p, A, B);
+      let pi = E.paceGap(race, a, b, t, p, A, B);
       let base = E.basePaceGap(race, a, b, t, p);
       if (base == null) {
         base = pi - p.wearAt(race.circuit) * (A.age - B.age);
         if (A.needs_stop && !B.needs_stop) base -= p.fresh(race.circuit, A.age);
         else if (B.needs_stop && !A.needs_stop) base += p.fresh(race.circuit, B.age);
       }
+      [pi, base] = this.withForm(a, b, pi, base);
       return { pi, base, g: this.gap(a, b), followed: E.followingLaps(race, a, b, t),
         dA: p.fresh(race.circuit, A.age), dB: p.fresh(race.circuit, B.age), wear: p.wearAt(race.circuit) };
     }
@@ -321,7 +352,8 @@
       const k = after.indexOf(true);
       if (k < 0 || !(sum(eq.filter((_, j) => after[j])) > 0)) return eq;
       const h = distToHazard(R.prior), g = this.gap(us, rival);
-      if (Math.abs(g) < COVER_S && k < h.length - 1) h[k] = Math.max(h[k], this.p.cover(g < 0, g, R.state.age + k, R.norm));
+      if (Math.abs(g) < COVER_S && k < h.length - 1 && R.state.age + k >= 5 && h[k] > 0 && h[k] < 1)
+        h[k] = sigmoid(Math.log(h[k] / (1 - h[k])) + this.p.react_beta[g > 0 ? "undercut" : "ahead_boxed"]);
       const one = new Float64Array(U.laps.length); one[i] = 1;
       let fresh = hazardToDist(h);
       if (beta) fresh = tilt(fresh, this.places(rival, new Map(play).set(us, one)), after, beta, gamma);
@@ -411,7 +443,13 @@
     return d;
   }
 
-  const api = { Game, decide, capped, queueSeconds, MAX_TRAIN, REACH_S, RATIONAL };
+  // P(each car boxes at the end of the next lap), for cars that still owe a stop: Map car -> chance
+  function nextStops(race, t, p) {
+    const g = new Game(race, t, p);
+    return new Map([...g.players].filter(([, pl]) => pl.stops[0]).map(([c, pl]) => [c, pl.prior[0]]));
+  }
+
+  const api = { Game, decide, nextStops, COVER_S, capped, queueSeconds, MAX_TRAIN, REACH_S, RATIONAL };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PitwallField = api;
 })(typeof window !== "undefined" ? window : globalThis);

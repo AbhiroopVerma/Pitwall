@@ -83,6 +83,12 @@ class Params:
     again_cost: float = 1.0    # share of a pit loss that extra stop costs
     nash_beta: float = 0.0     # how strongly rivals play for places (0 = the fitted hazard alone)
     nash_gamma: float = 0.9    # discount per lap on places gained by stopping later
+    react_beta: dict = field(default_factory=lambda: {   # logit that a car boxes next lap (Game._hazards)
+        "one": -7.2, "worn": 4.1, "offset": 1.0, "short": 1.3, "late": -1.5, "must": 0.5,
+        "sc_new": 2.1, "sc_2nd": 1.5, "undercut": 1.4, "ahead_boxed": 0.5})
+    extra_beta: list = field(default_factory=lambda: [-11.9, 6.4, 1.36])  # logit that worn tyres mean one
+                               # more stop, on laps needed / normal stint and log laps left
+    form_laps: float = 10.0    # earlier races count like this many laps when measuring pace
     # drive.js only: seconds a lap is slower than on a new set, as [tyre age, s] points
     tyre_curve: list = field(default_factory=lambda: [[1, 0.0], [10, 1.0], [40, 2.0]])
     fitted_on: str = "defaults"

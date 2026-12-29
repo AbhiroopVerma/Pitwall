@@ -73,7 +73,7 @@ function fillTests(ev) {
     ["Does a car within 1 s get past this lap?", ev.pass.n, ev.pass.model, ev.pass.constant, "same chance every lap"],
     ["Does the rival pit this lap?", ev.stop.n, ev.stop.model, ev.stop.constant, "same chance every lap"],
     ["Does the rival cover the next lap?", ev.cover.n, ev.cover.model, ev.cover.constant, "same chance every time"],
-    ["Who finishes ahead (every lap of 112 pairings)", ev.live.n, ev.live.model, ev.live.gap_baseline, "the gap, scaled by laps left"],
+    ["Who finishes ahead (every 2 laps of 116 pairings)", ev.live.n, ev.live.model, ev.live.gap_baseline, "the gap, scaled by laps left"],
   ];
   $("score-table").querySelector("tbody").innerHTML = rows.map(([what, n, pw, rule, how]) =>
     `<tr><td>${what}<small>rule of thumb: ${how}</small></td><td>${n.toLocaleString()}</td>
@@ -92,12 +92,32 @@ function fillTests(ev) {
     $("field-table").querySelector("tbody").innerHTML = [["One rival at a time (Steps 1–9)", F.at_stops.engine], ["Whole field", F.at_stops.field],
       ["Whole field, traffic switched off", F.at_stops.without_traffic]].map(([n, s]) => `<tr><td>${n}</td><td>${s[0].toFixed(3)}</td></tr>`).join("");
   }
+  if (ev.replay && ev.replay.places) fillReplay(ev.replay);
   const late = ev.live.by_laps_left.find((r) => r[0] === "1-10");
   if (late) { set("late_pw", late[2].toFixed(3)); set("late_simple", late[3].toFixed(3)); }
   const c = ev.live.calibration.find((r) => r[0] === "(0.7, 0.9]");
   if (c) set("cal_7090", pct(c[1]));
   const m1 = ev.cycle.by_m.find((r) => r[0] === "1");
   if (m1) { set("m1_real", pct(m1[2])); set("m1_pw", pct(m1[3])); }
+}
+
+// Lap-by-lap replay: this version, and the one before it scored on the same laps
+function fillReplay(R) {
+  const B = R.before, body = (id, rows) => ($(id).querySelector("tbody").innerHTML = rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join(""));
+  set("r_races", R.races); set("r_cars", R.cars.toLocaleString());
+  set("r_places", R.places.toFixed(2)); set("r_places_old", B.places.toFixed(2)); set("r_places_now", R.places_now.toFixed(2));
+  set("r_w1", pct(R.within_1)); set("r_w1_now", pct(R.within_1_now));
+  set("r_sc_real", pct(R.next_stop.sc_new[1])); set("r_sc_new", pct(R.next_stop.sc_new[2])); set("r_sc_old", pct(B.next_stop.sc_new[2]));
+  body("left-table", R.by_left.map((r, i) => {
+    const best = Math.min(r[1], B.by_left[i][1], r[2]);
+    return [r[0] === "46-99" ? "46 or more" : r[0].replace("-", "–"), ...[r[1], B.by_left[i][1], r[2]].map((v) => (v === best ? `<b>${v.toFixed(2)}</b>` : v.toFixed(2)))];
+  }));
+  const X = R.reactions, mix = (a, b) => { const n = a[0] + b[0]; return [n, (a[0] * a[1] + b[0] * b[1]) / n, (a[0] * a[2] + b[0] * b[2]) / n]; };
+  body("react-table", [["A car up to 5 s <b>behind</b> them boxed", mix(X.behind_2, X.behind_5)], ["A car up to 5 s <b>ahead</b> of them boxed", mix(X.ahead_2, X.ahead_5)]]
+    .map(([what, [n, real, usual]]) => [`${what}<small>${n} times</small>`, `<b>${pct(real)}</b>`, pct(usual)])
+    .concat([[`A <b>safety car</b> just came out<small>${R.next_stop.sc_new[0]} times</small>`, `<b>${pct(R.next_stop.sc_new[1])}</b>`, `${pct(R.next_stop.green[1])} <small>any green lap</small>`]]));
+  $("said-bars").innerHTML = R.calibration.map(([said, real]) => `<div class="barrow"><span>Said ${pct(said)}</span><div class="track"><div style="width:${(real * 100).toFixed(0)}%"></div></div><b>${pct(real)}</b></div>`).join("")
+    + `<div class="barnote">The bar is how often it really happened. ${R.pairs.toLocaleString()} pairs of cars.</div>`;
 }
 
 function fillParams(p, P) {
@@ -124,7 +144,11 @@ function fillParams(p, P) {
     ["Queue distance", "8 s <small>assumed</small>", "Whole field: cars this close ahead can slow you after a stop", 10],
     ["Queue price", `${f(p.traffic_price)} s`, "Whole field: seconds really lost for each second the queue sum predicts", 10],
     ["Rejoin wobble", `${f(p.rejoin_sd, 1)} s`, "Whole field: how far off the rejoin guess usually is", 10],
-    ["Rival planning", `${p.nash_beta} <small>0 = tyre age only</small>`, "Whole field: how hard rivals chase places", 10],
+    ["Rival planning", `${p.nash_beta} <small>0 = only habit</small>`, "Whole field: how hard rivals chase places", 10],
+    ["Reaction to a stop behind", `× ${f(Math.exp(p.react_beta.undercut), 1)}`, "Whole field: odds a rival boxes, the lap after a car close behind it does", 10],
+    ["Reaction to a stop ahead", `× ${f(Math.exp(p.react_beta.ahead_boxed), 1)}`, "Whole field: the same, for a car close ahead", 10],
+    ["Reaction to a safety car", `× ${f(Math.exp(p.react_beta.sc_new), 1)}`, "Whole field: odds a car boxes on the first lap after one comes out", 10],
+    ["Memory of earlier races", `${f(p.form_laps, 0)} laps`, "Whole field: how much a car's form this season counts, next to the laps of this race", 10],
     ["Rival timing looked at", "20 laps <small>assumed</small>", "How far ahead it imagines the rival's stop", 9],
   ];
   $("param-table").querySelector("tbody").innerHTML = rows.map(([n, v, w, s]) =>

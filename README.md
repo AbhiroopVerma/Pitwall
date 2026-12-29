@@ -48,9 +48,10 @@ B and S answer while the race is holding. **Watch the real race** follows the re
 
 After your first stop that differs from the real one, `web/drive.js` simulates our laps:
 our real pace, corrected for tyre age, plus the pit loss, time stuck behind cars and safety cars. The
-other cars keep their real laps and do not react. Tyre compound does not change our pace, and laps
-beyond a normal stint are a guess. Dry races only: wet ones can be watched, without calls. Made to simulate 401 real 2025-26 drives from the
-first stop on, with the real stop laps, it finished a median 0.7 s from the truth, 80% of them between
+other cars keep their real laps, except rivals that would have changed their stop because of ours
+(see "Rivals answer us" below). Tyre compound does not change our pace, and laps
+beyond a normal stint are a guess. Dry races only: wet ones can be watched, without calls. Made to simulate 415 real 2025-26 drives from the
+first stop on, with the real stop laps, it finished a median 0.6 s from the truth, 80% of them between
 -6 and +9 s (this reuses the car's real pace, so it checks the simulation, not a prediction).
 Places are as cars crossed the line, before penalties, and special rules such as Monaco 2025's two stops are not modelled.
 
@@ -106,7 +107,7 @@ python -m pitwall.run 2025 las PIA LEC --lap 20       # full breakdown of one ca
 python -m pitwall.run 2025 monza LEC                  # no rival given: play the whole field
 python -m pitwall.run 2025 monza LEC --max-jumped 4   # never box if more than 4 cars jump us
 python -m pitwall.fit                                 # refit every parameter on 2023-24 (~4 min)
-python -m pitwall.evaluate                            # score on 2025-26 (~15 min; --field for traffic only)
+python -m pitwall.evaluate                            # score on 2025-26 (~15 min; --field, --replay for one part)
 pytest test_pitwall.py                                # parity tests need Node.js; skipped without it
 ```
 
@@ -185,10 +186,21 @@ once all owed stops are paid.
 P(q)  ~  hazard(q) · exp( β · γ^(laps ahead) · (its expected places if it boxes at q − its average) )
 ```
 
-`hazard` is the 1v1 rival model. `β` is how hard cars optimise: 0 is the hazard alone, and a very
+`hazard` is how real cars stop: a logistic on tyre wear, this race's stop rate so far, whether the set
+can reach the flag, a second compound still owed, a safety car's first two laps, and a car within 5 s
+that just boxed (×4 on the odds if it was behind, ×1.6 if ahead). A car no rule makes stop also has a
+fitted chance of nursing worn tyres to the flag. `β` is how hard cars optimise: 0 is the hazard alone, and a very
 large β is a perfectly rational player. `γ` discounts laps further ahead. Every car's choice
 depends on the others', so the choices are iterated until they stop changing. That fixed point is
 a quantal response equilibrium, a Nash equilibrium between players who make mistakes.
+
+**Car form.** Both pace gaps of a pair are pulled towards what the two cars showed in earlier races of
+the season (`assets/form.json`, written by `fit.py`), which counts like 10 laps of evidence.
+
+**Rivals answer us.** When we log different stops, `web/drive.js` asks which rivals had a different
+reason to box. A rival's real stop says how far along its odds it was. We keep that point and read its
+stop lap off the odds our stops give it, then simulate its laps too. This is a counterfactual, so it
+cannot be scored.
 
 **The call.** Our best stop lap against that, where rivals can react once they have seen us box.
 It also gives the **break-even train**: the longest line of cars we could rejoin behind with
@@ -218,40 +230,71 @@ both really stopped, who leads after the cycle?
 
 **2. Passing.** 7,872 laps started within 1 s: Brier 0.0897 vs 0.1063 for a constant rate.
 
-**3. Rival stop hazard and cover.** Stop hazard: Brier 0.0281 vs 0.0289 for a constant rate. It
-was worse than constant (0.0295) until it was recalibrated live, because 2025-26 stints run
-much longer than 2023-24. Cover next lap: 0.0950 vs 0.1020.
+**3. Rival stop hazard and cover (1v1 engine).** Stop hazard: Brier 0.0282 vs 0.0290 for a constant
+rate. It was worse than constant (0.0297) until it was recalibrated live, because 2025-26 stints run
+much longer than 2023-24. Cover next lap: 0.0952 vs 0.1021.
 
-**4. Live calls.** 2,792 decisions over 112 pairs, scoring P(ahead at the flag) for the option
-the team really took: Brier 0.169 vs 0.187 for a fitted gap/√(laps left) baseline.
+**4. Live calls.** 2,865 decisions over 116 pairs, scoring P(ahead at the flag) for the option
+the team really took: Brier 0.166 vs 0.193 for a fitted gap/√(laps left) baseline.
 
 **5. Traffic and the field** (`python -m pitwall.evaluate --field`)
 
 | Question | Field model | Compared with |
 |---|---:|---:|
-| Cars that jump us at a stop (632 stops), mean error | **0.74 cars** | 2.36, always guessing the average |
+| Cars that jump us at a stop (632 stops), mean error | **0.76 cars** | 2.36, always guessing the average |
 | Seconds lost in the 6 laps after a stop, rms error | **4.29** | 4.43 worst single car, 4.45 no traffic |
-| P(ahead at flag) at real stops (2,159 stop-rival pairs), Brier | **0.185** | 0.200 1v1 engine |
-| The same, with traffic free | 0.181 | |
-| P(ahead at flag) on the 2,792 decisions of part 4, Brier | **0.148** | 0.169 1v1 engine |
+| P(ahead at flag) at real stops (2,245 stop-rival pairs), Brier | **0.193** | 0.207 1v1 engine |
+| The same, with traffic free | 0.188 | |
+| P(ahead at flag) on the 2,865 decisions of part 4, Brier | **0.137** | 0.166 1v1 engine |
 
 | Cars within 8 s ahead when we rejoin | 0 | 1 | 2 | 3 | 4-6 |
 |---|---:|---:|---:|---:|---:|
 | Seconds really lost against a clear road, 2023-26 | 0 | 0.2 | 0.5 | 0.6 | 1.4 |
 
+**6. Lap-by-lap replay** (`python -m pitwall.evaluate --replay`). Every 5 laps of 39 races, from laps so
+far only: where does each finisher finish (7,627 forecasts), and who beats whom among cars within 15 s
+once owed stops are paid (25,598 pairs)? "Before" is the version without reactions, form and the chance
+of nursing worn tyres.
+
+| | Now | Before | Finish where you run now |
+|---|---:|---:|---:|
+| Places off, mean | **1.34** | 1.48 | 1.50 |
+| Within one place | 57% | 53% | **65%** |
+| Who beats whom, Brier | **0.129** | 0.136 | 0.196 |
+| Places off, 46+ / 26-45 / 11-25 / 1-10 laps left | **1.88 / 1.45 / 1.17** / 0.71 | 1.93 / 1.55 / 1.35 / 0.95 | 2.05 / 1.78 / 1.29 / **0.52** |
+| Boxes next lap (28,554 car-laps), log loss | **0.137** | 0.144 | |
+| The same on the first safety car lap: really 21% | 23% | 6% | |
+
+The gain over "before" is 0.08 to 0.21 places and 0.003 to 0.011 Brier (95%, resampling races).
+
+| A car that just boxed was | 0-2 s behind | 2-5 s behind | 0-2 s ahead | 2-5 s ahead |
+|---|---:|---:|---:|---:|
+| Rival boxes next lap | 14% | 19% | 5% | 8% |
+| Same tyre wear, nobody boxing near | 3% | 3% | 3% | 3% |
+
 What these do and do not show:
+- **Better at seeing the race coming, not clearly better at the stop itself.** On the same 2,230 pairs at
+  real stops, Brier went from 0.186 to 0.181, and the 95% interval of that gain includes zero.
+- **The gain is mostly in 2025.** Who beats whom: 0.143 to 0.133 in 2025, 0.124 to 0.123 in 2026.
+- **The last 10 laps belong to the running order.** It beats the model there.
+- **2025-26 was scored twice while building this.** The first look led to one more term (laps left, in the
+  chance of an extra stop), chosen on 2023-24 but prompted by the test. Read the gain as slightly flattering.
+- **Tyre compounds have no measurable pace of their own.** Over race stints soft and hard sit within 0.05
+  s/lap of medium, and the sign changes from race to race. Separate curves did not predict better, so
+  compound only sets stint length.
 - **Traffic is real but small.** Pricing it predicts lost seconds better, but does not improve the
-  forecast of who finishes ahead: it is slightly worse than leaving traffic out.
-- **Real rivals barely play the game.** The fitted β is 0.1, and on 2025-26 it is no better than 0
-  (log loss 0.1237 vs 0.1234). Rational rivals fit far worse (0.264 at β = 3). Teams stop by tyre age.
-- **Most of the 0.169 to 0.148 is one assumption.** The 1v1 engine's "stay out" number assumes we
-  then stop at our best lap. The field forecast assumes we stop like a normal car. Given the
-  engine's assumption, the field model scores 0.168. The comparison at real stops does not have
-  this problem.
+  forecast of who finishes ahead.
+- **Real rivals react, but barely optimise.** The fitted β is 0.25, and on 2025-26 it is no better than 0.
+  Rational rivals fit far worse (log loss 0.208 at β = 3, 0.119 at 0).
+- **Neighbours stopping together is not all reaction.** Cars 5-8 s apart, too far to undercut, also
+  tend to stop around the same laps.
+- **Part of 0.166 to 0.137 is one assumption.** The 1v1 engine's "stay out" number assumes we then stop
+  at our best lap. The field forecast assumes we stop like a normal car. Given the engine's assumption,
+  the field model scores 0.162. The comparison at real stops does not have this problem.
 
 **Where the 1v1 engine falls short:**
-- **It loses to the baseline in the last 10 laps** (0.103 vs 0.082). Near the flag, trust the gap.
-- **It is overconfident at the top:** calls of 90% or more came true 86% of the time, and 70-90% came true 63% of the time.
+- **It loses to the baseline in the last 10 laps** (0.100 vs 0.083). Near the flag, trust the gap.
+- **It is overconfident at the top:** calls of 90% or more came true 87% of the time, and 70-90% came true 64% of the time.
 - **It overrates the undercut when the rival covers next lap** (51% vs 43% real).
 - **Calls themselves are not scored.** The other options never happened, so only forecasts
   for the action really taken can be checked.
@@ -275,9 +318,9 @@ What these do and do not show:
 |---|---:|---|
 | `pitwall/race.py` | ~150 | Bundled races as lap-by-car tables, read only up to the lap of a call |
 | `pitwall/model.py` | ~650 | Parameters, pit-cycle maths, pass hazard, rival response, traffic, the engine |
-| `pitwall/traffic.py` | ~610 | The whole field: rejoin queue, rival game, break-even train |
-| `pitwall/fit.py` | ~500 | Learns every parameter from 2023-24 |
-| `pitwall/evaluate.py` | ~360 | Scores each part on 2025-26 against baselines |
+| `pitwall/traffic.py` | ~700 | The whole field: rejoin queue, rival game, break-even train |
+| `pitwall/fit.py` | ~610 | Learns every parameter from 2023-24 |
+| `pitwall/evaluate.py` | ~510 | Scores each part on 2025-26 against baselines |
 | `pitwall/run.py` | ~190 | Replays a race in the terminal |
 | `pitwall/web/` | ~3k | The dashboard: page, styles, `engine.js` and `traffic.js` (the engines, ported to JavaScript), and `drive.js` (our own logged stops) |
 | `pitwall/export.py` | ~110 | Builds the dashboard as a static site for GitHub Pages |

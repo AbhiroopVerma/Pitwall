@@ -41,6 +41,7 @@
         <li><a href="#decide">Step 9 · Making the call</a></li>
         <li><a href="#field">Bonus · The whole field</a></li>
         <li><a href="#example">A real race, start to finish</a></li>
+        <li><a href="#replay">Checked lap by lap</a></li>
         <li><a href="#tests">How we checked it</a></li>
         <li><a href="#fair">Playing fair</a></li>
         <li><a href="#limits">What it can't do</a></li>
@@ -433,21 +434,33 @@
           and round, letting each car adjust to the others, until nobody changes their plan any more. That resting point is called a
           <b>Nash equilibrium</b>.</p>
         <div class="formula">
-          <div class="f">chance a rival pits on a lap = (chance from tyre age, Step 5) × (a boost if that lap gains them places)</div>
-          <div class="why">How big should the boost be? Pitwall tried many sizes on real races, and the best one was <b>almost zero</b>.
-            Real teams mostly pit when their tyres are old. They don't act like perfect chess players. So the main call uses that small
-            boost, and the dashboard also tells you what the call would be if every rival planned perfectly.</div>
+          <div class="f">chance a rival pits on a lap = (how real teams behave) × (a boost if that lap gains them places)</div>
+          <div class="why">How big should the boost be? Pitwall tried many sizes on real races, and the best one was <b>small</b>.
+            Teams don't act like perfect chess players. So the main call uses that small boost, and the dashboard also tells you what
+            the call would be if every rival planned perfectly.</div>
         </div>
-        <h3>5. What if you stop on a different lap?</h3>
-        <p>On the dashboard you tell Pitwall what your car did: <b>We boxed</b> or <b>We stayed out</b>. If that's different from the real race, your
+        <h3>5. How rivals really react</h3>
+        <p>So what do real teams do? We counted. Take a car that still owes a stop and look at the very next lap, in the <b data-v="r_races">39</b>
+          races from 2025–26:</p>
+        <table class="nice compact" id="react-table"><thead><tr><th>What just happened</th><th>They box next lap</th><th>Same tyres, nothing happened</th></tr></thead><tbody></tbody></table>
+        <p>If you box from just <b>behind</b> someone, they worry about the undercut (Step 4) and often answer. If you box from <b>ahead</b>, they react much less.
+          And a new <b>safety car</b> is the biggest trigger of all, because a stop suddenly costs less.</p>
+        <p class="small">Not all of the first two rows is a reaction. Cars running close together often plan to stop around the same laps anyway.</p>
+        <p>Even so, about <b>4 in 5 rivals don't answer straight away</b>. Pitwall now uses all of this. It also learned that when a car's tyres look slightly
+          too old to finish, most teams just nurse them home instead of stopping again.</p>
+        <h3>6. What if you stop on a different lap?</h3>
+        <p>On the dashboard and the Track tab you can stop when you like. If that's different from the real race, your
           laps after it are simulated: your car's real pace, adjusted for how old the tyres are now, plus the pit stop and any time stuck
-          behind other cars. The other cars still do exactly what they did in the real race, so they don't react to you.</p>
+          behind other cars.</p>
+        <p>Rivals can react too. If a car really boxed on lap 25, and you box right behind it on lap 21, its reason to stop just got stronger, so
+          in your race it may come in on lap 22 or 23. Take your stop away and it may wait a little longer. Cars that had no reason to change keep their
+          real laps. Nobody can check this part against reality, because that race never happened: it's our best guess from the table above.</p>
         <h3>Did it help?</h3>
         <p>At <b data-v="f_n">2,159</b> match-ups from real pit stops in 2025–26, guessing who would finish ahead:</p>
         <table class="nice compact" id="field-table"><thead><tr><th>Version</th><th>Score (lower is better)</th></tr></thead><tbody></tbody></table>
         <p>The whole-field version guesses better. But be careful about <em>why</em>: with traffic switched off it scores slightly better still.
-          Traffic really does cost time, but it rarely decides who finishes ahead. The gain comes from the other changes, such as
-          counting the cost of a likely extra stop.</p>
+          Traffic really does cost time, but it rarely decides who finishes ahead. The gain comes from the other parts, such as
+          how rivals behave and the cost of a likely extra stop.</p>
         <p><b>When the two calls disagree,</b> that isn't a mistake. One asks "will I beat this rival?" and the other asks "where will I finish?".</p>
       </section>
 
@@ -456,6 +469,44 @@
         <h2>A real race, start to finish</h2>
         <p class="small">This example is calculated live by the same engine as the dashboard. <a href="index.html#2025/Las Vegas/PIA/LEC/20">Open it in the dashboard →</a></p>
         <div id="example-body"><p>Loading the race…</p></div>
+      </section>
+
+      <!-- ============================================================ -->
+      <section class="glass card" id="replay">
+        <h2>Pitwall against real races, lap by lap</h2>
+        <p>This is the test that matters most. We replayed <b data-v="r_races">39</b> races Pitwall had never seen. Every 5 laps we paused, showed it <b>only
+          what was known at that moment</b>, and asked: where will each car finish? Then we checked. That's <b data-v="r_cars">7,627</b> guesses.</p>
+        <div class="herofacts">
+          <div><b data-v="r_places">1.34</b><span>places off, on average</span></div>
+          <div><b data-v="r_places_old">1.48</b><span>before this update</span></div>
+          <div><b data-v="r_places_now">1.50</b><span>just guessing "they finish where they are now"</span></div>
+        </div>
+        <h3>It depends how much race is left</h3>
+        <table class="nice" id="left-table"><thead><tr><th>Laps left</th><th>Pitwall now</th><th>Before the update</th><th>"Finish where they are now"</th></tr></thead><tbody></tbody></table>
+        <p>Places off, lower is better. Pitwall helps most while there are still stops to come, which is when a strategist needs it.
+          <b>In the last 10 laps, the running order is still the better guess.</b></p>
+        <h3>When it says X%, does it happen X% of the time?</h3>
+        <p>For every two cars still fighting for a place, Pitwall gives a chance that one beats the other. Here is what it said, and what happened:</p>
+        <div class="bars" id="said-bars"></div>
+        <h3>What made it better</h3>
+        <ul class="ticks">
+          <li><b>Not every worn tyre means another stop.</b> Pitwall used to assume a stop far too often.</li>
+          <li><b>Form.</b> A few laps stuck in traffic say little about how fast a car is, so it now also remembers the car's earlier races that season.
+            At the first race of a season there is nothing to remember.</li>
+          <li><b>Reactions.</b> When a safety car had just come out, it used to say <b data-v="r_sc_old">6%</b> of cars would box next lap. Really <b data-v="r_sc_real">21%</b> did. Now it says
+            <b data-v="r_sc_new">23%</b>.</li>
+        </ul>
+        <h3>What we tried that didn't help</h3>
+        <ul class="ticks warn">
+          <li><b>Giving soft, medium and hard their own speed.</b> Over a race stint the average difference was under 0.05 seconds a lap, and it changes sign from race to race. So tyre type
+            only decides how long a set lasts.</li>
+          <li><b>Pricing traffic differently</b>, or making late safety cars likelier. Neither made the finishing guess better.</li>
+        </ul>
+        <p><b>What we can't claim:</b> that it's better at the exact moment of a stop. On 2,230 match-ups at real stops the score went from 0.186 to 0.181
+          (lower is better), which is too small a change to rule out luck. The clear gains are in seeing the race coming.</p>
+        <p class="small">Honest notes: <span data-v="r_2026">most of the gain is in 2025; in 2026 it is tiny.</span> Guessing "where they are now" is within one place more often
+          (<b data-v="r_w1_now">65%</b> vs <b data-v="r_w1">57%</b>), because it is exactly right whenever nothing changes. And we looked at the 2025–26 score twice while building this,
+          so treat the gain as slightly flattering.</p>
       </section>
 
       <!-- ============================================================ -->

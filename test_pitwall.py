@@ -268,6 +268,46 @@ def test_browser_field_engine_matches_python(tmp_path):
                 assert d.rejoin.cost == pytest.approx(j["rejoin"]["cost"], abs=1e-5)
 
 
+def _priors(t, **changed):
+    race = load_race(*RACE)
+    return Game(race, t, P).players if not changed else Game(dataclasses.replace(race, **changed), t, P).players
+
+
+def test_a_safety_car_and_a_stop_behind_make_a_rival_box_sooner():
+    race, t = load_race(*RACE), 20
+    usual = _priors(t)
+    out = race.neutral.copy()
+    out[t] = True
+    safety = _priors(t, neutral=out)
+    owes = [c for c, pl in usual.items() if pl.stops.any() and pl.state.age >= 5]
+    assert owes and all(safety[c].prior[0] > 2 * usual[c].prior[0] for c in owes)
+    # a car within 5 s behind boxes: only the next lap changes for the car ahead
+    pit = race.pit_in.copy()
+    pit.loc[t] = False
+    calm = _priors(t, pit_in=pit)
+    order = race.order(t - 1)
+    a, b = next((a, b) for a, b in zip(order, order[1:]) if a in owes and race.gap(b, a, t - 1) < 5)
+    pit = pit.copy()
+    pit.at[t, b] = True
+    assert _priors(t, pit_in=pit)[a].prior[0] > 2 * calm[a].prior[0]
+
+
+def test_every_race_is_as_long_as_its_last_timed_lap():
+    from pitwall.race import list_races
+    for key in list_races():
+        r = load_race(*key)
+        assert r.line.index.max() == r.laps_total and r.line.loc[r.laps_total].notna().any(), key
+
+
+def test_form_never_uses_the_race_itself_or_later_ones():
+    from pitwall.race import list_races
+    seen = {}
+    for y, c in list_races():
+        form = load_race(y, c).form
+        assert all(n <= seen.get(y, 0) for _, n in form.values()), (y, c)
+        seen[y] = seen.get(y, 0) + 1
+
+
 JS_DRIVE_RUNNER = """
 const fs = require("fs"), path = require("path"), site = process.argv[2];
 const E = require(path.resolve(site, "engine.js")), F = require(path.resolve(site, "traffic.js")), D = require(path.resolve(site, "drive.js"));
@@ -284,7 +324,9 @@ for (const [file, us] of [["2025-las-vegas.json", "PIA"], ["2025-monza.json", "L
   const line = (r) => race.laps.map((l) => r.at("line", l, us));
   out[file] = { first, untouched: same.from === null && same.race === race, from: late.from, missed: again.race.at("line", T, us) - race.at("line", T, us),
     real: line(race), late: line(late.race), stops: late.race.stopLaps(us, T), tyre: late.race.tyre(us, first + 6),
-    others: race.cars.filter((c) => c !== us).every((c) => late.race.line[c] === race.line[c]),
+    others: race.cars.filter((c) => c !== us && !late.moved.some((m) => m.car === c)).every((c) => late.race.line[c] === race.line[c]),
+    moved: late.moved.map((m) => [m.from, m.to, D.realStops(race, m.car).includes(m.from), D.realStops(late.race, m.car).includes(m.to), D.realStops(late.race, m.car).includes(m.from)]),
+    calm: same.moved.length + again.moved.length,
     call: F.decide(late.race, us, p, first + 6).call };
 }
 console.log(JSON.stringify(out));
@@ -305,6 +347,9 @@ def test_logged_stops_rewrite_only_our_own_race(tmp_path):
     for name, r in out.items():
         first = r["first"]
         assert r["untouched"] and r["others"], name
+        assert r["calm"] == 0                                 # same stop laps: no rival has a reason to move
+        for was, to, real, there, still in r["moved"]:
+            assert was != to and to > first and real and there and not still, name
         assert r["from"] == first                             # the first lap that differs
         assert r["late"][:first - 1] == r["real"][:first - 1]
         assert (np.diff([x for x in r["late"] if x is not None]) > 0).all()
@@ -337,7 +382,7 @@ for (const [file, us] of [["2025-las-vegas.json", "PIA"], ["2025-monte-carlo.jso
   const lap = 12, mine = new S.Replay(D.drive(race, us, new Map([[lap, "HARD"]]), p).race, sim, race), v = mine.stops.find((q) => q.car === us && q.lap === lap);
   const t = R.paths[us].timeAt(20.4), kept = new S.Replay(D.drive(race, us, new Map([...D.realStops(race, us).filter((l) => l < 21).map((l) => [l, race.at("compound", l + 1, us)]), [21, "HARD"]]), p).race, sim, race, { car: us, t, path: R.paths[us] });
   out[file] = { winner: winner.status, still: Math.abs(kept.paths[us].progress(t) - 20.4), offLine, back, inverse, order: R.order(R.t1 + 5).filter((r) => race.has(r.car, T)).map((r) => r.car), want: race.order(T),
-    stops: R.stops.filter((q) => q.kind === "stop").map((q) => [q.lane, q.still]), others: Object.keys(mine.simulatedFrom),
+    stops: R.stops.filter((q) => q.kind === "stop").map((q) => [q.lane, q.still]), others: Object.keys(mine.simulatedFrom).sort(), moved: [us, ...D.drive(race, us, new Map([[lap, "HARD"]]), p).moved.map((m) => m.car)].sort(),
     trial: [v.simulated, v.lane > 10, mine.paths[us].progress(v.enter - 20) > lap - 1] };
 }
 console.log(JSON.stringify(out));
@@ -360,7 +405,7 @@ def test_track_replay_keeps_the_recorded_times(tmp_path):
         assert r["order"] == r["want"] and r["winner"] == "finished", name
         assert r["still"] < 1e-6, name  # trying a stop does not move our car
         assert r["stops"] and all(0 < still < lane for lane, still in r["stops"]), name
-        assert len(r["others"]) == 1 and all(r["trial"]), name
+        assert r["others"] == r["moved"] and all(r["trial"]), name
 
 
 def test_every_race_has_track_data():

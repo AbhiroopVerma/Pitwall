@@ -62,7 +62,7 @@ def race_json(year: int, circuit: str) -> dict:
     laps = [int(l) for l in r.line.index]
     col = lambda df, car, f: [f(v) for v in df[car].reindex(r.line.index).tolist()]
     out = {"year": year, "circuit": circuit, "laps_total": r.laps_total, "laps": laps,
-           "cars": r.cars, "neutral": [int(bool(v)) for v in r.neutral.reindex(r.line.index).fillna(False)],
+           "cars": r.cars, "form": r.form, "neutral": [int(bool(v)) for v in r.neutral.reindex(r.line.index).fillna(False)],
            "line": {}, "y": {}, "age": {}, "compound": {}, "pit_in": {}, "pit_out": {}}
     for car in r.cars:
         out["line"][car] = col(r.line, car, _num)
